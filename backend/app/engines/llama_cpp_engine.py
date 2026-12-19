@@ -14,6 +14,7 @@ import base64
 import ctypes
 import io
 import logging
+import secrets
 import time
 from collections.abc import Iterator
 
@@ -299,7 +300,7 @@ class LlamaCppEngine:
                 top_k=settings.top_k,
                 min_p=0.0,
                 repeat_penalty=1.0,
-                seed=settings.seed,
+                seed=self._pick_seed(),
                 enable_thinking=False,
                 logits_processor=self._only_korean,
             )
@@ -320,6 +321,16 @@ class LlamaCppEngine:
             # 중간에 멈추면(브라우저가 연결을 끊으면) 모델도 바로 멈춥니다.
             if chunks is not None:
                 chunks.close()
+
+    def _pick_seed(self) -> int:
+        """답변 하나에 쓸 난수 시드. 설정(MAEUM_SEED)이 있으면 그 값을, 없으면 매번 새로 뽑습니다.
+
+        시드를 넘기지 않으면 llama-cpp-python은 미리 정해진 순서의 시드를 씁니다. 그러면 서버를
+        켠 뒤 n번째 답변이 늘 같은 난수로 만들어져서, 서버를 켜고 같은 말을 하면 글자 하나
+        다르지 않은 답이 나옵니다(실제로 확인한 현상).
+        """
+        seed = self._settings.seed
+        return seed if seed is not None else secrets.randbits(31)
 
     def screen_image(self, image: bytes, mime: str) -> dict | None:
         llm, handler = self._require_loaded()

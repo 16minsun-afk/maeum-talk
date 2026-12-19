@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     temperature: float = Field(default=1.0, ge=0.0, le=2.0)
     top_p: float = Field(default=0.95, gt=0.0, le=1.0)
     top_k: int = Field(default=64, ge=1)
+    # 답변의 난수 시드. 비워 두면 답변마다 새로 뽑습니다. 숫자를 넣으면 같은 질문에 늘 같은 답이 나옵니다(실험용).
     seed: int | None = None
     # 같은 시각에 답변은 하나만 만듭니다. 앞선 답변을 기다리는 최대 시간(초).
     busy_timeout_seconds: float = 120.0
