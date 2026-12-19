@@ -28,7 +28,7 @@ goto install_packages
 echo [1/4] 가상환경이 이미 있습니다. 건너뜁니다.
 
 :install_packages
-echo [2/4] 파이썬 패키지를 설치하는 중입니다. 몇 분 걸릴 수 있습니다...
+echo [2/4] 파이썬 패키지를 설치하는 중입니다. 처음에는 GPU 실행용 파일 약 0.6GB를 내려받아 몇 분 걸립니다...
 backend\.venv\Scripts\python.exe -m pip install --disable-pip-version-check -r backend\requirements.txt -r backend\requirements-gpu.txt
 if errorlevel 1 goto failed
 
@@ -59,8 +59,10 @@ echo ============================================
 echo   설치가 끝났습니다.
 echo   start.cmd 를 실행하면 마음톡이 열립니다.
 echo ============================================
-rem GPU 실행 패키지는 NVIDIA CUDA 13 런타임이 있어야 불러올 수 있습니다. 없으면 미리 알려 줍니다.
-where cublas64_13.dll >nul 2>nul
+rem GPU 실행 패키지는 NVIDIA CUDA 13 런타임(cublas64_13.dll)이 있어야 불러올 수 있습니다.
+rem 이 파일은 위 [2/4]에서 설치한 nvidia-cublas 패키지 안에 들어 있습니다(CUDA Toolkit 을 따로 설치하지 않아도 됩니다).
+rem 서버와 같은 방법으로 찾아보고, 찾지 못하면 미리 알려 줍니다.
+backend\.venv\Scripts\python.exe backend\scripts\check_gpu.py --cuda-runtime >nul 2>nul
 if errorlevel 1 call :warn_no_cuda
 call :wait_for_key
 exit /b 0
@@ -89,9 +91,9 @@ exit /b 1
 
 :warn_no_cuda
 echo.
-echo [주의] NVIDIA CUDA 13 런타임(cublas64_13.dll)을 찾지 못했습니다.
-echo        모델을 GPU에서 돌리려면 NVIDIA CUDA Toolkit 13 이 필요합니다.
-echo        https://developer.nvidia.com/cuda-downloads 에서 설치한 뒤 start.cmd 를 실행해 주세요.
+echo [주의] GPU 실행에 필요한 NVIDIA CUDA 13 런타임(cublas64_13.dll)을 찾지 못했습니다.
+echo        이 파일은 nvidia-cublas 패키지에 들어 있습니다. setup.cmd 를 다시 실행해 보고,
+echo        그래도 같은 안내가 나오면 README.md 의 "문제가 생겼을 때"를 확인해 주세요.
 exit /b 0
 
 :wait_for_key

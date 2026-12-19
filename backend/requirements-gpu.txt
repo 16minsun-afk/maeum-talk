@@ -5,7 +5,8 @@
 # llama-cpp-python은 PyPI에 소스만 올라와 있어서, 미리 빌드된 CUDA용 파일(휠)을
 # 프로젝트 공식 색인에서 받습니다. 아래 두 줄이 그 설정입니다.
 #   cu130 = CUDA 13.0용(이 노트북의 NVIDIA 드라이버 591.91에서 확인).
-#   드라이버가 오래돼 실행되지 않으면 cu130을 cu124로 바꿔 보세요.
+#   드라이버가 오래돼 실행되지 않으면 cu130을 cu124로 바꿔 보세요. 그때는 아래의 nvidia-cublas 도
+#   CUDA 12용으로 바꿔야 합니다(확인하지 못한 조합입니다).
 --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu130
 --only-binary llama-cpp-python
 
@@ -15,6 +16,17 @@
 # "Windows Error 0xc000001d" 로 멈춥니다. 0.3.36(cu130)은 AVX2까지만 써서 정상 동작합니다.
 # 버전을 바꿨다면 `python scripts/check_gpu.py` 로 먼저 확인하세요.
 llama-cpp-python==0.3.36
+
+# NVIDIA CUDA 13 의 계산 라이브러리 cuBLAS (윈도우용 파일 약 404MB, 설치하면 약 0.5GB).
+# 위의 llama-cpp-python(cu130)은 cublas64_13.dll 과 cublasLt64_13.dll 이 있어야 불러올 수 있는데,
+# 그 안에는 이 파일들이 들어 있지 않습니다. NVIDIA 가 PyPI 에 올려 둔 이 패키지가 두 파일을 가져다 놓으므로
+# NVIDIA CUDA Toolkit 을 따로 설치하지 않아도 됩니다. (그래픽 드라이버는 필요합니다.)
+#   - CUDA 13 부터는 패키지 이름에 -cu13 이 붙지 않습니다. nvidia-cublas-cu13 은 내용이 없는 옛 이름입니다.
+#   - 13.1.0.3 은 CUDA 13.0 계열과 함께 나온 버전이고(위의 cu130 도 CUDA 13.0용), 이 노트북에서 확인했습니다.
+#     이보다 뒤의 버전(13.1.1.3부터)은 nvidia-cuda-nvrtc 패키지를 더 내려받습니다.
+#   - 서버는 시작할 때 이 패키지의 DLL 폴더를 찾아 씁니다(app/engines/llama_cpp_engine.py 의 register_cuda_runtime).
+#   - 윈도우에서만 설치합니다(이 프로젝트의 GPU 실행은 윈도우에서만 확인했습니다).
+nvidia-cublas==13.1.0.3; sys_platform == "win32"
 
 # 모델 파일을 허깅페이스에서 내려받을 때만 씁니다(scripts/download_model.py).
 huggingface-hub==2.8.0

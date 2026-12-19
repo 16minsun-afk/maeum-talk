@@ -11,10 +11,15 @@
 
 서버와 똑같은 코드(app/engines/llama_cpp_engine.py)로 모델을 올립니다.
 여기서 쓰는 글과 이미지는 스크립트에 적어 둔 예시일 뿐이고, 어디에도 저장하지 않습니다.
+
+모델을 올리지 않고, GPU 실행에 필요한 CUDA 런타임 파일을 찾을 수 있는지만 보려면
+(setup.cmd 가 설치 끝에 이렇게 확인합니다):
+    .venv\\Scripts\\python scripts\\check_gpu.py --cuda-runtime
 """
 
 import ctypes
 import io
+import os
 import re
 import sys
 import time
@@ -24,6 +29,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import Settings  # noqa: E402
 from app.engines.base import EngineError, GenerationStats, Turn  # noqa: E402
+from app.engines.llama_cpp_engine import (  # noqa: E402
+    CUDA_RUNTIME_DLL,
+    CUDA_RUNTIME_HELP,
+    CUDA_RUNTIME_PACKAGE,
+    cuda_runtime_available,
+    explain_library_failure,
+    find_cuda_runtime_dirs,
+    register_cuda_runtime,
+)
 from app.gpu import cpu_has_avx512, query_gpu  # noqa: E402
 from app.safety.prompts import build_system_prompt  # noqa: E402
 
@@ -53,6 +67,47 @@ def make_test_image() -> bytes:
     buffer = io.BytesIO()
     image.save(buffer, "PNG")
     return buffer.getvalue()
+
+
+def loaded_dll_path(name: str) -> str | None:
+    """이 프로그램에 이미 올라와 있는 DLL 의 실제 위치를 윈도우에 물어봅니다. 없으면 None."""
+    if os.name != "nt":
+        return None
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+    kernel32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+    kernel32.GetModuleFileNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint]
+    handle = kernel32.GetModuleHandleW(name)
+    if not handle:
+        return None
+    buffer = ctypes.create_unicode_buffer(1024)
+    kernel32.GetModuleFileNameW(handle, buffer, len(buffer))
+    return buffer.value or None
+
+
+def describe_cuda_runtime(pip_dirs: list[Path]) -> str:
+    """방금 올라온 CUDA 런타임(cuBLAS)이 어디에서 왔는지 한 줄로 알려 줍니다."""
+    path = loaded_dll_path(CUDA_RUNTIME_DLL)
+    if path is None:
+        return "올라오지 않음"
+    if Path(path).parent in pip_dirs:
+        return f"pip 패키지 {CUDA_RUNTIME_PACKAGE} ({path})"
+    return f"PATH 에서 찾음, 예: NVIDIA CUDA Toolkit ({path})"
+
+
+def check_cuda_runtime_only() -> int:
+    """모델을 올리지 않고, CUDA 런타임 파일을 찾을 수 있는지만 봅니다. 찾으면 0, 못 찾으면 1."""
+    pip_dirs = find_cuda_runtime_dirs()
+    if pip_dirs:
+        print(
+            f"CUDA 런타임({CUDA_RUNTIME_DLL}): pip 패키지 {CUDA_RUNTIME_PACKAGE} 에서 찾았습니다 ({pip_dirs[0]})"
+        )
+        return 0
+    if cuda_runtime_available():
+        print(f"CUDA 런타임({CUDA_RUNTIME_DLL}): PATH 에서 찾았습니다(예: NVIDIA CUDA Toolkit).")
+        return 0
+    print(CUDA_RUNTIME_HELP)
+    return 1
 
 
 def collect_llama_logs() -> tuple[list[str], object]:
@@ -120,6 +175,8 @@ def main() -> int:
     print(f"   CPU의 AVX-512 지원: {'예' if avx512 else '아니오' if avx512 is False else '알 수 없음'}")
 
     line("2. 모델 올리기")
+    # 서버와 같은 순서입니다: pip 로 설치한 CUDA 런타임의 위치를 먼저 알려 주고, 그다음에 llama_cpp 를 불러옵니다.
+    pip_dirs = register_cuda_runtime()
     try:
         import llama_cpp
     except ImportError:
@@ -128,13 +185,12 @@ def main() -> int:
         )
         return 1
     except (RuntimeError, OSError) as exc:
-        from app.engines.llama_cpp_engine import explain_library_failure
-
         print(f"   {explain_library_failure(exc)}")
         return 1
     print(
         f"   llama-cpp-python {llama_cpp.__version__}, GPU 사용 가능 빌드: {'예' if llama_cpp.llama_supports_gpu_offload() else '아니오'}"
     )
+    print(f"   CUDA 런타임(cuBLAS): {describe_cuda_runtime(pip_dirs)}")
     print(f"   모델 파일: {settings.gguf_path.name}")
 
     logs, _keep_alive = collect_llama_logs()
@@ -213,4 +269,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--cuda-runtime"]:
+        raise SystemExit(check_cuda_runtime_only())
     raise SystemExit(main())
