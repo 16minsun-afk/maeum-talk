@@ -447,6 +447,7 @@ npm test
 | [#10](https://github.com/16minsun-afk/maeum-talk/pull/10) | `docs/readme` | 이 문서와 테스트 결과 |
 | [#11](https://github.com/16minsun-afk/maeum-talk/pull/11) | `docs/release-record` | 첫 릴리스(v0.1.0) 기록 |
 | [#12](https://github.com/16minsun-afk/maeum-talk/pull/12) | `docs/final-checks` | 마지막 확인 결과 반영 |
+| [#13](https://github.com/16minsun-afk/maeum-talk/pull/13) | `docs/release-install-check` | 릴리스 zip으로 처음부터 설치해 본 결과 |
 
 브랜치 이름은 `종류/내용` 으로 지었습니다. `feature/`(새 기능), `fix/`(고침), `docs/`(문서), `ci/`·`cd/`(자동화).
 
