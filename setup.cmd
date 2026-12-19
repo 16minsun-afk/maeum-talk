@@ -4,6 +4,7 @@ rem  - 파이썬 가상환경을 만들고 필요한 패키지를 설치합니�
 rem  - 모델 파일(약 7.2GB)을 허깅페이스에서 내려받습니다.
 rem  - 화면 파일이 없으면 Node.js로 만듭니다.
 rem 이미 끝난 단계는 건너뛰므로 여러 번 실행해도 괜찮습니다.
+rem 끝나면 키를 누를 때까지 창을 열어 둡니다(더블클릭으로 실행해도 결과를 볼 수 있게).
 chcp 65001 >nul
 setlocal
 rem 파이썬이 한글을 UTF-8로 출력하게 합니다(위의 chcp 65001 과 짝).
@@ -58,17 +59,20 @@ echo ============================================
 echo   설치가 끝났습니다.
 echo   start.cmd 를 실행하면 마음톡이 열립니다.
 echo ============================================
+call :wait_for_key
 exit /b 0
 
 :no_python
 echo.
 echo [오류] Python 3.12 를 찾을 수 없습니다.
 echo        https://www.python.org/downloads/ 에서 Python 3.12 를 설치한 뒤 다시 실행해 주세요.
+call :wait_for_key
 exit /b 1
 
 :no_node
 echo [오류] 화면을 만들려면 Node.js 가 필요합니다.
 echo        https://nodejs.org 에서 LTS 버전을 설치한 뒤 다시 실행해 주세요.
+call :wait_for_key
 exit /b 1
 
 :failed_in_frontend
@@ -77,4 +81,14 @@ popd
 :failed
 echo.
 echo [오류] 설치 중에 문제가 생겼습니다. 위에 나온 메시지를 확인해 주세요.
+call :wait_for_key
 exit /b 1
+
+:wait_for_key
+rem 더블클릭으로 실행하면 끝나자마자 창이 닫혀 결과를 볼 수 없으므로, 키를 누를 때까지 기다립니다.
+rem (기다리지 않게 하려면 실행하기 전에  set MAEUM_NO_PAUSE=1  을 입력하세요.)
+if defined MAEUM_NO_PAUSE exit /b 0
+echo.
+echo 창을 닫으려면 아무 키나 누르세요.
+pause >nul
+exit /b 0
