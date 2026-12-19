@@ -127,6 +127,11 @@ def main() -> int:
             "   llama-cpp-python 이 설치되어 있지 않습니다. `pip install -r requirements-gpu.txt` 를 실행하세요."
         )
         return 1
+    except (RuntimeError, OSError) as exc:
+        from app.engines.llama_cpp_engine import explain_library_failure
+
+        print(f"   {explain_library_failure(exc)}")
+        return 1
     print(
         f"   llama-cpp-python {llama_cpp.__version__}, GPU 사용 가능 빌드: {'예' if llama_cpp.llama_supports_gpu_offload() else '아니오'}"
     )

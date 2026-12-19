@@ -59,6 +59,9 @@ echo ============================================
 echo   설치가 끝났습니다.
 echo   start.cmd 를 실행하면 마음톡이 열립니다.
 echo ============================================
+rem GPU 실행 패키지는 NVIDIA CUDA 13 런타임이 있어야 불러올 수 있습니다. 없으면 미리 알려 줍니다.
+where cublas64_13.dll >nul 2>nul
+if errorlevel 1 call :warn_no_cuda
 call :wait_for_key
 exit /b 0
 
@@ -83,6 +86,13 @@ echo.
 echo [오류] 설치 중에 문제가 생겼습니다. 위에 나온 메시지를 확인해 주세요.
 call :wait_for_key
 exit /b 1
+
+:warn_no_cuda
+echo.
+echo [주의] NVIDIA CUDA 13 런타임(cublas64_13.dll)을 찾지 못했습니다.
+echo        모델을 GPU에서 돌리려면 NVIDIA CUDA Toolkit 13 이 필요합니다.
+echo        https://developer.nvidia.com/cuda-downloads 에서 설치한 뒤 start.cmd 를 실행해 주세요.
+exit /b 0
 
 :wait_for_key
 rem 더블클릭으로 실행하면 끝나자마자 창이 닫혀 결과를 볼 수 없으므로, 키를 누를 때까지 기다립니다.
