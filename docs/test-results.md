@@ -15,12 +15,12 @@
 | 백엔드 코드 검사 (`ruff`) | 통과 |
 | 프론트엔드 테스트 (`vitest`) | **60개 통과** (파일 5개) |
 | 프론트엔드 코드 검사 (`eslint`), 빌드 (`vite build`) | 통과 |
-| 실제 모델(GPU) 테스트 (`pytest --run-gpu`) | **28개 통과** (세 번 실행해 세 번 모두) |
+| 실제 모델(GPU) 테스트 (`pytest --run-gpu`) | **28개 통과** (네 번 실행해 네 번 모두. 마지막은 코드 변경을 모두 합친 뒤) |
 | GPU 사용 | 49개 층 전부 GPU, 모델이 VRAM 약 8.4GB 사용 |
 | 응답 시간 | 글: 첫 글자 0.3초 · 전체 1.3~1.5초 · 초당 약 60토큰 / 이미지: 살펴보기 0.4초 + 답변 1.5초 |
 | 브라우저에서 직접 사용 | 글 대화, 위기 안내, 이미지 대화, 멈춤, 도움받을 수 있는 곳 모두 동작 |
-| 깃허브 CI | `main` 에 합쳐진 10번 모두 통과 |
-| 깃허브 CD(Release 워크플로) | `main` 에서 5번, 버전 태그 `v0.1.0` 에서 1번 실행해 모두 통과 |
+| 깃허브 CI | PR #1~#11 을 `main` 에 합칠 때마다 통과(11번) |
+| 깃허브 CD(Release 워크플로) | `main` 에서 6번, 버전 태그 `v0.1.0` 에서 1번 실행해 모두 통과 |
 | 깃허브 릴리스 | 태그 `v0.1.0` 을 올리자 [릴리스](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0)에 묶음(zip)이 자동으로 올라감 |
 
 ## 2. 백엔드 테스트
@@ -201,13 +201,14 @@ dist/assets/index-DWvLP53l.js   238.47 kB │ gzip: 75.74 kB
 python -m pytest tests/gpu --run-gpu -v -s
 ```
 
-모델의 답은 매번 달라지므로, 같은 질문을 세 번씩 물어 세 번 모두 조건을 지켜야 통과하도록 했습니다. 전체를 세 번 실행했고 세 번 모두 통과했습니다.
+모델의 답은 매번 달라지므로, 같은 질문을 세 번씩 물어 세 번 모두 조건을 지켜야 통과하도록 했습니다. 전체를 네 번 실행했고 네 번 모두 통과했습니다.
 
 | 실행 | 결과 |
 | --- | --- |
 | 1차 | 28 passed in 137.65s |
 | 2차 (답변마다 난수 시드를 새로 뽑도록 고친 뒤) | 28 passed in 139.05s |
 | 3차 (같은 조건으로 한 번 더) | 28 passed in 137.99s (0:02:17) |
+| 4차 (코드 변경을 모두 합친 뒤, #10 이후) | 28 passed in 136.47s (0:02:16) |
 
 3차 실행의 목록입니다.
 
@@ -362,6 +363,7 @@ python scripts/check_gpu.py
 | 브라우저 저장소 | `localStorage`, `sessionStorage`, 쿠키 모두 비어 있음 |
 | 서버 창의 기록 | `POST /api/chat 200 OK` 같은 접속 줄만 있음. 대화 내용은 없음 |
 | 브라우저 콘솔 | 오류 없음 |
+| 코드 변경을 모두 합친 뒤(#10 이후) 한 번 더 | 글 답변 1.6초(초당 47토큰), 이미지 답변 2.2초(초당 49토큰), 위기 신호가 있는 글에는 상담 전화 카드가 먼저 나오고 답변 3.0초 |
 
 | 글 대화 | 위기 신호가 있을 때 |
 | --- | --- |
@@ -381,7 +383,9 @@ python scripts/check_gpu.py
 | --- | --- |
 | 설치가 끝난 폴더에서 `setup.cmd` 다시 실행 | 끝난 단계를 건너뛰고 종료 코드 0 |
 | `setup.cmd` 실패 경로(필요한 파일이 없는 폴더) | 오류 안내를 보여 주고 종료 코드 1 |
+| 화면 파일(`frontend\dist`)을 치워 두고 `setup.cmd` 실행 | `[4/4] 화면을 만드는 중입니다...` 가 돌아 `npm ci`, `npm run build` 로 화면 파일을 다시 만들고 종료 코드 0 |
 | `start.cmd` | 7.3초 뒤 준비 완료, 답변 1.5초(GPU, 초당 66토큰) |
+| 코드 변경을 모두 합친 뒤(#10 이후) `start.cmd` 다시 실행 | 9.3초 뒤 준비 완료, 답변 1.6초(GPU, 초당 48토큰) |
 | 실행 묶음(zip)을 새 폴더에 풀고 `setup.cmd` → `start.cmd` | 가상환경과 패키지 설치 44초, 7.8초 뒤 준비 완료, 답변 1.5초(GPU, 초당 62토큰) |
 | CUDA Toolkit을 못 찾게 한 상태(경로에서 뺌) | 서버·`check_gpu.py`·`setup.cmd` 가 "CUDA Toolkit 13을 설치하세요"라고 안내 |
 | 포트를 9000으로 바꿔 실행 | 기본 설정에서는 거절(403), `MAEUM_ALLOWED_ORIGINS` 에 새 주소를 넣으면 정상(200) |
@@ -407,8 +411,9 @@ python scripts/check_gpu.py
 | #8 설치 창이 바로 닫히던 문제 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50548563647) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50548563638) |
 | #9 CUDA 런타임 안내 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50549214081) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50549214074) |
 | #10 README와 테스트 결과 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50549815786) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50549815812) |
+| #11 첫 릴리스 기록 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50550659450) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50550659364) |
 
-이 표 뒤의 실행(이 기록을 추가한 PR #11 포함)은 위의 "전체 기록" 링크에서 볼 수 있습니다.
+이 표 뒤의 실행(마지막 확인 결과를 적은 PR #12 포함)은 위의 "전체 기록" 링크에서 볼 수 있습니다.
 
 ### 버전 태그로 릴리스 올리기
 
@@ -458,7 +463,6 @@ CI는 리눅스와 윈도우 두 곳에서 백엔드를 검사하고(`ruff`, `py
 ## 10. 확인하지 못한 것
 
 - `setup.cmd` 로 7GB 모델을 처음부터 내려받는 전체 과정(모델은 내려받기 스크립트를 따로 실행해 받았고, 그 뒤로는 이미 받은 파일을 썼습니다)
-- `setup.cmd` 가 화면을 직접 빌드하는 단계(화면 파일이 이미 있어서 건너뛰었습니다. 같은 명령 `npm ci`, `npm run build` 는 따로 실행해 확인했습니다)
 - `setup.cmd` 의 "아무 키나 누르세요"에서 실제로 키를 눌러 보는 것(입력을 비워 둔 채 실행해 확인했습니다)
 - 모델 내려받기가 중간에 끊겼을 때 이어받기(내려받기 라이브러리가 지원하는 기능이지만 직접 끊어 보지는 않았습니다)
 - CUDA Toolkit이 정말로 설치되지 않은 컴퓨터(경로에서 빼는 방식으로 흉내 냈습니다)
