@@ -70,6 +70,7 @@
 ### 방법 A. 릴리스 묶음으로 설치 (가장 쉬움)
 
 1. 이 저장소의 [Releases](https://github.com/16minsun-afk/maeum-talk/releases) 에서 `maeum-talk-v….zip` 을 내려받아 압축을 풉니다.
+   - 첫 릴리스 `v0.1.0` 의 묶음은 "CUDA Toolkit 없이 실행"이 들어가기 전에 만든 것입니다. 그 묶음을 쓰려면 [NVIDIA CUDA Toolkit 13](https://developer.nvidia.com/cuda-downloads)을 따로 설치해야 합니다. Toolkit 없이 쓰려면 그보다 뒤의 버전을 받거나, 아래 방법 B로 설치하세요.
 2. 풀린 폴더에서 **`setup.cmd`** 를 더블클릭합니다.
    - 파이썬 가상환경을 만들고 패키지를 설치합니다(몇 분). GPU 실행에 필요한 NVIDIA 파일(cuBLAS, 약 0.4GB)도 이때 함께 받습니다.
    - 모델 파일 두 개(합쳐 약 7.2GB)를 허깅페이스에서 `models` 폴더로 내려받습니다(인터넷 속도에 따라 수 분~수십 분).
