@@ -14,9 +14,11 @@ import base64
 import ctypes
 import io
 import logging
+import os
 import secrets
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 from ..config import Settings
 from ..gpu import cpu_has_avx512, query_gpu
@@ -37,6 +39,16 @@ AVX512_HELP = (
 
 TOO_LONG_HELP = "대화가 너무 길어져서 답변을 만들 수 없어요. '새 대화'를 눌러 다시 시작해 주세요."
 
+# requirements-gpu.txt 가 설치하는 GPU용 빌드(cu130)는 NVIDIA CUDA 13 의 이 파일이 있어야 불러올 수 있습니다.
+# (파이썬 패키지 안에는 들어 있지 않고, NVIDIA CUDA Toolkit 13 을 설치하면 PATH 에 잡힙니다.)
+CUDA_RUNTIME_DLL = "cublas64_13.dll"
+
+CUDA_RUNTIME_HELP = (
+    f"GPU 실행에 필요한 NVIDIA CUDA 13 런타임({CUDA_RUNTIME_DLL})을 찾지 못했습니다. "
+    "NVIDIA CUDA Toolkit 13 을 설치한 뒤(https://developer.nvidia.com/cuda-downloads) "
+    "터미널을 새로 열고 다시 실행하세요."
+)
+
 # llama.cpp 가 붙여 둔 토큰 종류 표시
 _ATTR_CONTROL = 1 << 3
 _ATTR_USER_DEFINED = 1 << 4
@@ -50,6 +62,26 @@ _IMAGE_TOKEN_COST = 1200
 
 def _data_uri(image: bytes, mime: str) -> str:
     return f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}"
+
+
+def cuda_runtime_on_path() -> bool:
+    """CUDA 13 런타임 파일이 PATH 에 있는지 봅니다(윈도우가 실행 파일을 찾는 곳)."""
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if folder and (Path(folder) / CUDA_RUNTIME_DLL).is_file():
+            return True
+    return False
+
+
+def explain_library_failure(exc: BaseException, *, windows: bool | None = None) -> str:
+    """llama-cpp-python 의 실행 파일을 불러오지 못했을 때, 무엇을 해야 하는지 알려 주는 문구."""
+    if windows is None:
+        windows = os.name == "nt"
+    if windows and not cuda_runtime_on_path():
+        return CUDA_RUNTIME_HELP
+    return (
+        f"GPU 실행 패키지(llama-cpp-python)를 불러오지 못했습니다({type(exc).__name__}). backend 폴더에서 "
+        "`pip install --force-reinstall -r requirements-gpu.txt` 로 다시 설치해 보세요."
+    )
 
 
 class LlamaCppEngine:
@@ -89,6 +121,9 @@ class LlamaCppEngine:
                 "GPU 실행 패키지(llama-cpp-python)가 설치되어 있지 않습니다. backend 폴더에서 "
                 "`pip install -r requirements-gpu.txt` 를 실행하세요."
             ) from exc
+        except (RuntimeError, OSError) as exc:
+            # 패키지는 있는데 그 안의 실행 파일(llama.dll)이 필요로 하는 다른 파일을 못 찾은 경우입니다.
+            raise EngineError(explain_library_failure(exc)) from exc
 
         # 이 CPU에서 못 도는 빌드라면 모델을 올리기 전에 알려 줍니다.
         system_info = llama_cpp.llama_print_system_info().decode("utf-8", errors="replace")
