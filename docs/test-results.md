@@ -3,22 +3,23 @@
 마음톡을 실제로 돌려 보고 확인한 결과를 모아 둔 문서입니다. 숫자와 출력은 모두 아래 환경에서 직접 실행해 얻은 것입니다.
 
 - 확인한 날: 2026년 12월 20일
-- 노트북: 윈도우 11 Home, NVIDIA GeForce RTX 5070 Ti Laptop GPU(VRAM 12,227 MiB, 드라이버 591.91, CUDA Toolkit 13.4), Intel Core Ultra 9 275HX, RAM 31.4GB
-- 도구: Python 3.12.10, Node.js 26.15.1, llama-cpp-python 0.3.36
+- 노트북: 윈도우 11 Home, NVIDIA GeForce RTX 5070 Ti Laptop GPU(VRAM 12,227 MiB, 드라이버 591.91), Intel Core Ultra 9 275HX, RAM 31.4GB. NVIDIA CUDA Toolkit 13.4도 설치되어 있습니다(없어도 되는지는 5번에서 확인했습니다).
+- 도구: Python 3.12.10, Node.js 26.15.1, llama-cpp-python 0.3.36, nvidia-cublas 13.1.0.3
 - 모델: `google/gemma-4-12B-it-qat-q4_0-gguf` (모델 6.98GB + 이미지 처리용 0.18GB)
 
 ## 1. 한눈에 보기
 
 | 항목 | 결과 |
 | --- | --- |
-| 백엔드 테스트 (`pytest`, 연습용 엔진) | **320개 통과**, 28개 건너뜀(실제 모델이 필요한 테스트) |
+| 백엔드 테스트 (`pytest`, 연습용 엔진) | **332개 통과**, 28개 건너뜀(실제 모델이 필요한 테스트) |
 | 백엔드 코드 검사 (`ruff`) | 통과 |
 | 프론트엔드 테스트 (`vitest`) | **60개 통과** (파일 5개) |
 | 프론트엔드 코드 검사 (`eslint`), 빌드 (`vite build`) | 통과 |
-| 실제 모델(GPU) 테스트 (`pytest --run-gpu`) | **28개 통과** (네 번 실행해 네 번 모두. 마지막은 코드 변경을 모두 합친 뒤) |
+| 실제 모델(GPU) 테스트 (`pytest --run-gpu`) | **28개 통과** (여섯 번 실행해 여섯 번 모두. 마지막 두 번은 CUDA 파일을 파이썬 패키지로 받게 바꾼 뒤) |
 | GPU 사용 | 49개 층 전부 GPU, 모델이 VRAM 약 8.4GB 사용 |
 | 응답 시간 | 글: 첫 글자 0.3초 · 전체 1.3~1.5초 · 초당 약 60토큰 / 이미지: 살펴보기 0.4초 + 답변 1.5초 |
 | 브라우저에서 직접 사용 | 글 대화, 위기 안내, 이미지 대화, 멈춤, 도움받을 수 있는 곳 모두 동작 |
+| NVIDIA CUDA Toolkit 없이 실행 | Toolkit을 찾지 못하게 한 상태에서 `check_gpu.py`, GPU 테스트 28개, `setup.cmd` → `start.cmd` → 브라우저의 글·이미지 답변이 모두 GPU로 정상. 쓰인 CUDA 파일은 파이썬 패키지 `nvidia-cublas` 와 그래픽 드라이버의 것뿐(5번). Toolkit이 실제로 없는 컴퓨터에서는 확인하지 못함 |
 | 깃허브 CI | PR #1~#12 를 `main` 에 합칠 때마다 통과(12번) |
 | 깃허브 CD(Release 워크플로) | `main` 에서 7번, 버전 태그 `v0.1.0` 에서 1번 실행해 모두 통과 |
 | 깃허브 릴리스 | 태그 `v0.1.0` 을 올리자 [릴리스](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0)에 묶음(zip)이 자동으로 올라감 |
@@ -26,7 +27,9 @@
 
 ## 2. 백엔드 테스트
 
-`backend` 폴더에서 실행했습니다. 깃허브 CI와 같은 조건이 되도록, `requirements.txt` 와 `requirements-dev.txt` 만 설치한 새 가상환경에서 돌렸습니다(모델 없이 연습용 엔진 사용).
+`backend` 폴더에서 실행했습니다. 모델 없이 연습용 엔진으로 도는 테스트입니다.
+
+아래 출력은 GPU 실행 패키지까지 설치된 프로젝트의 가상환경에서 실행한 것입니다(그래서 `plugins` 줄에 `huggingface_hub` 가 보입니다). `requirements.txt` 와 `requirements-dev.txt` 만 설치한 깨끗한 환경에서는 깃허브 CI가 PR마다 리눅스와 윈도우에서 같은 테스트를 돌립니다(8번). 320개였던 예전 실행은 그런 새 가상환경을 이 노트북에 만들어 돌린 것이었습니다.
 
 ```powershell
 python -m pytest
@@ -38,27 +41,27 @@ platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0
 rootdir: C:\maeum-talk\backend
 configfile: pyproject.toml
 testpaths: tests
-plugins: anyio-4.16.0
-collected 348 items
+plugins: anyio-4.16.0, huggingface_hub-2.8.0
+collected 360 items
 
-tests\gpu\test_real_model.py ssssssssssssssssssssssssssss                [  8%]
+tests\gpu\test_real_model.py ssssssssssssssssssssssssssss                [  7%]
 tests\test_chat_image.py .................                               [ 12%]
 tests\test_chat_safety.py .........                                      [ 15%]
-tests\test_chat_text.py ...........................                      [ 23%]
-tests\test_crisis.py ................................................... [ 37%]
-.............                                                            [ 41%]
-tests\test_health.py ......                                              [ 43%]
-tests\test_images.py .....................                               [ 49%]
-tests\test_llama_engine_basics.py ......                                 [ 51%]
-tests\test_output_guard.py ............................................. [ 64%]
-.......                                                                  [ 66%]
-tests\test_package.py .                                                  [ 66%]
-tests\test_privacy.py ............                                       [ 69%]
-tests\test_prompts.py .....................................              [ 80%]
+tests\test_chat_text.py ...........................                      [ 22%]
+tests\test_crisis.py ................................................... [ 36%]
+.............                                                            [ 40%]
+tests\test_health.py ......                                              [ 41%]
+tests\test_images.py .....................                               [ 47%]
+tests\test_llama_engine_basics.py ..................                     [ 52%]
+tests\test_output_guard.py ............................................. [ 65%]
+.......                                                                  [ 67%]
+tests\test_package.py .                                                  [ 67%]
+tests\test_privacy.py ............                                       [ 70%]
+tests\test_prompts.py .....................................              [ 81%]
 tests\test_resources.py ...                                              [ 81%]
-tests\test_resources_sync.py .                                           [ 81%]
+tests\test_resources_sync.py .                                           [ 82%]
 tests\test_security.py ........................                          [ 88%]
-tests\test_static.py .....                                               [ 89%]
+tests\test_static.py .....                                               [ 90%]
 tests\test_streaming.py ..                                               [ 90%]
 tests\test_token_filter.py .................................             [100%]
 
@@ -69,7 +72,7 @@ SKIPPED [5] tests\gpu\test_real_model.py:119: 실제 모델 테스트입니다. 
 SKIPPED [4] tests\gpu\test_real_model.py:148: 실제 모델 테스트입니다. 실행하려면 --run-gpu 를 붙이세요.
 SKIPPED [2] tests\gpu\test_real_model.py:174: 실제 모델 테스트입니다. 실행하려면 --run-gpu 를 붙이세요.
 SKIPPED [2] tests\gpu\test_real_model.py:228: 실제 모델 테스트입니다. 실행하려면 --run-gpu 를 붙이세요.
-====================== 320 passed, 28 skipped in 11.10s =======================
+====================== 332 passed, 28 skipped in 10.73s =======================
 ```
 
 ```powershell
@@ -202,7 +205,7 @@ dist/assets/index-DWvLP53l.js   238.47 kB │ gzip: 75.74 kB
 python -m pytest tests/gpu --run-gpu -v -s
 ```
 
-모델의 답은 매번 달라지므로, 같은 질문을 세 번씩 물어 세 번 모두 조건을 지켜야 통과하도록 했습니다. 전체를 네 번 실행했고 네 번 모두 통과했습니다.
+모델의 답은 매번 달라지므로, 같은 질문을 세 번씩 물어 세 번 모두 조건을 지켜야 통과하도록 했습니다. 전체를 여섯 번 실행했고 여섯 번 모두 통과했습니다.
 
 | 실행 | 결과 |
 | --- | --- |
@@ -210,6 +213,8 @@ python -m pytest tests/gpu --run-gpu -v -s
 | 2차 (답변마다 난수 시드를 새로 뽑도록 고친 뒤) | 28 passed in 139.05s |
 | 3차 (같은 조건으로 한 번 더) | 28 passed in 137.99s (0:02:17) |
 | 4차 (코드 변경을 모두 합친 뒤, #10 이후) | 28 passed in 136.47s (0:02:16) |
+| 5차 (CUDA 파일을 파이썬 패키지 `nvidia-cublas` 로 받게 바꾼 뒤, #14) | 28 passed in 139.26s (0:02:19) |
+| 6차 (5차와 같은 코드, NVIDIA CUDA Toolkit을 찾지 못하게 한 상태에서) | 28 passed in 137.08s (0:02:17) |
 
 3차 실행의 목록입니다.
 
@@ -318,35 +323,96 @@ python scripts/check_gpu.py
 ```text
 ── 1. GPU와 CPU ─────────────────────────────────────────────
    GPU: NVIDIA GeForce RTX 5070 Ti Laptop GPU
-   VRAM: 998 / 12,227 MiB 사용 중 (모델을 올리기 전)
+   VRAM: 1,129 / 12,227 MiB 사용 중 (모델을 올리기 전)
    CPU의 AVX-512 지원: 아니오
 
 ── 2. 모델 올리기 ───────────────────────────────────────────────
    llama-cpp-python 0.3.36, GPU 사용 가능 빌드: 예
+   CUDA 런타임(cuBLAS): pip 패키지 nvidia-cublas (C:\maeum-talk\backend\.venv\Lib\site-packages\nvidia\cu13\bin\x86_64\cublas64_13.dll)
    모델 파일: gemma-4-12b-it-qat-q4_0.gguf
-   올리는 데 걸린 시간: 5.1초 (글·이미지 준비 운전 포함)
+   올리는 데 걸린 시간: 4.8초 (글·이미지 준비 운전 포함)
    GPU에 올라간 층: 49 / 49
    GPU에 올라간 모델 크기: 6,638 MiB
-   모델을 올리며 늘어난 VRAM: 8,401 MiB
+   모델을 올리며 늘어난 VRAM: 8,335 MiB
 
 ── 3. 글로 묻기 ────────────────────────────────────────────────
    질문: 요즘 잠을 잘 못 자고 자꾸 불안해요.
-   첫 글자까지 0.32초, 전체 1.28초, 63토큰, 초당 65.2토큰
-   답변: 요즘 잠을 이루지 못하고 자꾸 불안한 마음이 들어서 많이 힘드시겠어요. 충분히 쉬지 못하는 상황이 계속되면 몸과 마음이 더 지치기 쉬울 것 같아요. 혹시 어떤 상황이나 생각 때문에 잠을 이루기 어려우신 건가요?
+   첫 글자까지 0.31초, 전체 1.25초, 61토큰, 초당 65.4토큰
+   답변: 요즘 잠을 이루지 못하고 자꾸 불안한 마음이 드시는군요. 마음이 편안하지 않아 고생하고 계신 것 같아 안타까운 마음이 들어요. 어떤 상황에서 특히 더 불안함을 느끼시는지 조금 더 들려주실 수 있을까요?
    (같은 질문을 한 번 더 — 두 번째부터가 평소 속도입니다)
-   첫 글자까지 0.31초, 전체 1.40초, 65토큰, 초당 59.6토큰
-   답변: 요즘 잠을 이루지 못하고 계속 불안한 마음이 드셔서 많이 힘드실 것 같아요. 밤마다 찾아오는 불안함 때문에 몸도 마음도 많이 지치셨을 것 같습니다. 구체적으로 어떤 상황이나 생각이 당신을 가장 불안하게 만드는지 조금 더 들려주실 수 있을까요?
+   첫 글자까지 0.31초, 전체 1.49초, 63토큰, 초당 53.4토큰
+   답변: 요즘 밤에 잠을 이루지 못하고 불안한 마음이 계속 이어지고 있군요. 몸과 마음이 많이 지치고 힘드실 것 같아요. 불안함 때문에 밤을 보내는 게 참 고단한 일일 텐데 어떤 점이 가장 마음을 쓰이게 하나요?
 
 ── 4. 이미지로 묻기 ──────────────────────────────────────────────
    질문: 이 그림을 보고 느껴지는 것을 이야기해 주세요. (그림: 해, 집, '오늘은 조금 지쳤어요' 라는 글자)
-   이미지 미리 살펴보기: 0.44초 → {'risk': 'none', 'text_in_image': '오늘은 조금 지쳤어요'}
-   첫 글자까지 0.46초, 전체 1.49초, 59토큰, 초당 57.2토큰
-   답변: 잔잔한 바다와 노을이 비치는 듯한 풍경 속에 집이 하나 그려져 있네요. 그림에 적힌 글귀를 보니 오늘 하루가 참 고단하고 힘드셨던 것 같아요. 이 그림을 보면서 어떤 생각이 가장 먼저 드셨나요?
+   이미지 미리 살펴보기: 0.39초 → {'risk': 'none', 'text_in_image': '오늘은 조금 지쳤어요'}
+   첫 글자까지 0.45초, 전체 1.52초, 63토큰, 초당 58.7토큰
+   답변: 노란 해와 붉은 지붕의 집이 있는 차분한 풍경이 그려진 그림이네요. 그림 속에 적힌 문구처럼 오늘 하루가 유난히 고단하고 지치셨던 것 같아요. 이 그림을 보면서 지금 마음은 어떤 느낌이 드시나요?
 
 ── 5. 결과 ───────────────────────────────────────────────────
-   VRAM: 9,405 / 12,227 MiB 사용 중 (모델이 올라가 있을 때)
+   VRAM: 9,458 / 12,227 MiB 사용 중 (모델이 올라가 있을 때)
    모두 정상입니다. 모델이 GPU에서 돌고 있습니다.
 ```
+
+`CUDA 런타임(cuBLAS):` 줄은 GPU 계산에 쓰는 NVIDIA 파일을 어디에서 가져왔는지 보여 줍니다. 위에서는 파이썬 패키지 `nvidia-cublas` 의 파일을 썼습니다.
+
+### NVIDIA CUDA Toolkit 없이도 GPU로 도는지
+
+예전에는 NVIDIA CUDA Toolkit 13을 따로 설치해야 했습니다. GPU 실행 패키지(`llama-cpp-python`)가 Toolkit 안의 `cublas64_13.dll` 을 불러 썼기 때문입니다. 이제는 이 파일을 NVIDIA의 파이썬 패키지 `nvidia-cublas` 로 함께 설치하고, 서버가 그 위치를 찾아 씁니다(#14). 정말 Toolkit 없이 도는지 아래 순서로 확인했습니다.
+
+**1) 어떤 파일이 필요한지** — DLL 파일 안에는 "내가 불러 쓰는 다른 DLL" 목록이 들어 있습니다. 이 목록을 읽어서 확인했습니다.
+
+| DLL | 불러 쓰는 CUDA 파일 |
+| --- | --- |
+| `ggml-cuda.dll` (`llama-cpp-python` 안에 있음) | `cublas64_13.dll` 하나 |
+| `cublas64_13.dll` | `cublasLt64_13.dll` |
+| `cublasLt64_13.dll` | 없음 |
+
+CUDA의 다른 파일(`cudart64_13.dll` 등)은 목록에 없었습니다. 필요한 것은 위의 두 파일이고, 둘 다 `nvidia-cublas` 에 들어 있습니다. 그 밖에 그래픽 드라이버의 파일(`nvcuda.dll` 등)과 윈도우의 Visual C++ 런타임 파일(`MSVCP140.dll`, `VCOMP140.DLL`)을 씁니다.
+
+**2) 설치한 패키지** — `nvidia-cublas` 13.1.0.3 (윈도우용 파일 `nvidia_cublas-13.1.0.3-py3-none-win_amd64.whl`, 404.4MB). PyPI에서 내려받는 데 15초 걸렸습니다(인터넷 속도에 따라 다릅니다). 받은 파일의 SHA-256이 PyPI에 적힌 값(`2a3b94a37def342471c59fad7856caee4926809a72dd5270155d6a31b5b277be`)과 같은지 `pip` 가 확인하게 했습니다. 설치한 뒤 가상환경 폴더는 519MB에서 1,028MB가 됐습니다. 패키지 안의 두 DLL에는 NVIDIA Corporation의 서명이 있고, 윈도우가 서명을 유효하다고 판정했습니다.
+
+**3) 위치를 알려 주는 방법** — 파이썬에는 DLL이 든 폴더를 알려 주는 함수(`os.add_dll_directory`)가 있습니다. 그런데 `llama-cpp-python` 0.3.36은 이 함수로 알려 준 폴더를 보지 않는 방식으로 DLL을 불러옵니다. Toolkit을 찾지 못하게 한 상태에서, cuBLAS 파일이 든 폴더를 방법별로 알려 주고 `llama.dll` 이 불러와지는지 해 봤습니다.
+
+| 방법 | `llama.dll` 불러오기 |
+| --- | --- |
+| 아무것도 하지 않음 | 실패 |
+| `os.add_dll_directory` 로만 알려 줌 | 실패 |
+| `PATH` 의 맨 앞에 폴더를 넣음 | 성공 |
+
+그래서 서버는 두 가지를 모두 합니다(`backend/app/engines/llama_cpp_engine.py` 의 `register_cuda_runtime`). `PATH` 는 서버 프로그램 안에서만 바뀌고, 윈도우의 설정은 바뀌지 않습니다.
+
+**4) Toolkit을 찾지 못하게 하고 실행** — 이 노트북에는 Toolkit이 설치되어 있습니다. 그래서 Toolkit을 지우는 대신, 프로그램이 Toolkit을 찾지 못하게 해 놓고 실행했습니다. 실행할 프로그램에 넘겨주는 `PATH` 에서 Toolkit 폴더 두 개(`…\CUDA\v13.4\bin`, `…\CUDA\v13.4\bin\x64`)를 빼고, 환경 변수 `CUDA_PATH`, `CUDA_PATH_V13_4` 를 지웠습니다. 이 상태에서 `where cublas64_13.dll` 은 파일을 찾지 못합니다.
+
+| Toolkit을 찾지 못하게 한 상태에서 해 본 것 | 결과 |
+| --- | --- |
+| `nvidia-cublas` 를 설치하기 전의 `check_gpu.py` | 2번(모델 올리기)에서 멈추고 종료 코드 1. `GPU 실행에 필요한 NVIDIA CUDA 13 런타임(cublas64_13.dll)을 찾지 못했습니다. …` |
+| 설치한 뒤의 `check_gpu.py` | 종료 코드 0. `CUDA 런타임(cuBLAS): pip 패키지 nvidia-cublas (…)`. 49개 층 전부 GPU, 모델 올리기 4.9초, 글 답변 1.3초(초당 63~66토큰), 이미지 답변 1.6초(초당 57토큰) |
+| 실제 모델(GPU) 테스트 28개 | 28 passed in 137.08s (4번 표의 6차) |
+| `setup.cmd` | 종료 코드 0. `[주의]` 안내 없음 |
+| `start.cmd` 로 서버를 켜고 브라우저에서 사용 | 모델 준비 5.1초. 글 답변 `GPU · 1.3초 · 초당 59토큰`, 이미지 답변 `GPU · 2.1초 · 초당 60토큰`(그림 속 글자를 읽고 답함) |
+| 그 서버가 실제로 불러 쓴 파일 | `cublas64_13.dll`, `cublasLt64_13.dll` 은 가상환경의 `nvidia\cu13\bin\x86_64` 폴더(파이썬 패키지)에서, `nvcuda.dll`·`nvcuda64.dll`·`nvcudart_hybrid64.dll` 은 그래픽 드라이버에서 올라옴. Toolkit 폴더에서 올라온 파일은 0개 |
+
+**5) Toolkit이 있는 평소 상태** — Toolkit이 설치된 컴퓨터에서도 그대로 돌아야 하므로 같은 것을 확인했습니다. Toolkit이 있어도 파이썬 패키지의 파일을 먼저 씁니다.
+
+| 평소 상태(Toolkit이 `PATH` 에 있음)에서 해 본 것 | 결과 |
+| --- | --- |
+| `nvidia-cublas` 를 설치하기 전의 `check_gpu.py` | 정상(49개 층 전부 GPU). 예전처럼 Toolkit의 파일을 `PATH` 에서 찾아 씀 |
+| 설치한 뒤의 `check_gpu.py` | 위의 출력 |
+| 실제 모델(GPU) 테스트 28개 | 28 passed in 139.26s (4번 표의 5차) |
+| `setup.cmd` | 종료 코드 0. `[주의]` 안내 없음 |
+| `start.cmd` 로 서버를 켜고 브라우저에서 사용 | 모델 준비 5.1초. 글 답변 `GPU · 1.4초 · 초당 52토큰`, 이미지 답변 `GPU · 2.0초 · 초당 59토큰` |
+| 그 서버가 실제로 불러 쓴 파일 | 파이썬 패키지의 cuBLAS 두 파일과 그래픽 드라이버의 파일. Toolkit 폴더에서 올라온 파일은 0개 |
+
+**6) 필요한 파일을 어디에서도 찾지 못할 때의 안내** — Toolkit을 찾지 못하게 하고, 파이썬 패키지의 폴더 이름도 잠깐 바꿔 둔 상태에서 확인했습니다(확인한 뒤 되돌렸습니다).
+
+| 해 본 것 | 결과 |
+| --- | --- |
+| `setup.cmd` | 설치는 끝나고(종료 코드 0), 끝에 `[주의] GPU 실행에 필요한 NVIDIA CUDA 13 런타임(cublas64_13.dll)을 찾지 못했습니다.` 가 나옴 |
+| `check_gpu.py --cuda-runtime` | 같은 안내를 보여 주고 종료 코드 1 |
+| `start.cmd` 로 서버를 켜고 브라우저로 접속 | 화면에 `모델을 불러오지 못했어요. GPU 실행에 필요한 NVIDIA CUDA 13 런타임(cublas64_13.dll)을 찾지 못했습니다. 프로젝트 폴더의 setup.cmd 를 다시 실행하거나, …` 가 보임 |
+
+Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙니다(10번).
 
 ## 6. 브라우저에서 직접 써 보기
 
@@ -365,6 +431,7 @@ python scripts/check_gpu.py
 | 서버 창의 기록 | `POST /api/chat 200 OK` 같은 접속 줄만 있음. 대화 내용은 없음 |
 | 브라우저 콘솔 | 오류 없음 |
 | 코드 변경을 모두 합친 뒤(#10 이후) 한 번 더 | 글 답변 1.6초(초당 47토큰), 이미지 답변 2.2초(초당 49토큰), 위기 신호가 있는 글에는 상담 전화 카드가 먼저 나오고 답변 3.0초 |
+| CUDA 파일을 파이썬 패키지로 받게 바꾼 뒤(#14) `start.cmd` 로 켜서 | 글 답변 1.4초(초당 52토큰), 이미지 답변 2.0초(초당 59토큰). NVIDIA CUDA Toolkit을 찾지 못하게 한 상태에서는 글 1.3초(초당 59토큰), 이미지 2.1초(초당 60토큰) |
 
 | 글 대화 | 위기 신호가 있을 때 |
 | --- | --- |
@@ -388,7 +455,8 @@ python scripts/check_gpu.py
 | `start.cmd` | 7.3초 뒤 준비 완료, 답변 1.5초(GPU, 초당 66토큰) |
 | 코드 변경을 모두 합친 뒤(#10 이후) `start.cmd` 다시 실행 | 9.3초 뒤 준비 완료, 답변 1.6초(GPU, 초당 48토큰) |
 | 실행 묶음(zip)을 새 폴더에 풀고 `setup.cmd` → `start.cmd` | 가상환경과 패키지 설치 44초, 7.8초 뒤 준비 완료, 답변 1.5초(GPU, 초당 62토큰) |
-| CUDA Toolkit을 못 찾게 한 상태(경로에서 뺌) | 서버·`check_gpu.py`·`setup.cmd` 가 "CUDA Toolkit 13을 설치하세요"라고 안내 |
+| CUDA Toolkit을 못 찾게 한 상태(경로에서 뺌) | #14부터는 Toolkit 없이도 GPU로 실행됨(5번의 "NVIDIA CUDA Toolkit 없이도 GPU로 도는지"). 그 전에는 서버·`check_gpu.py`·`setup.cmd` 가 "CUDA Toolkit 13을 설치하세요"라고 안내했음 |
+| #14 뒤, 설치가 끝난 폴더에서 `setup.cmd` 다시 실행 | 종료 코드 0, `[주의]` 안내 없음(평소 상태와 Toolkit을 못 찾게 한 상태 모두). 필요한 CUDA 파일이 없을 때만 `[주의]` 가 나옴 |
 | 포트를 9000으로 바꿔 실행 | 기본 설정에서는 거절(403), `MAEUM_ALLOWED_ORIGINS` 에 새 주소를 넣으면 정상(200) |
 
 묶음 확인에서는 7GB 모델을 다시 내려받지 않으려고, 이미 받아 둔 모델 파일을 새 폴더에 연결해 두고 실행했습니다. 그래서 `setup.cmd` 안에서 모델을 처음부터 내려받는 과정은 이 확인에 포함되지 않았습니다(내려받기 스크립트 자체는 모델을 처음 받을 때 사용했습니다). 모델 내려받기까지 포함한 확인은 바로 아래에서 따로 했습니다.
@@ -484,7 +552,10 @@ CI는 리눅스와 윈도우 두 곳에서 백엔드를 검사하고(`ruff`, `py
 
 - `setup.cmd` 의 "아무 키나 누르세요"에서 실제로 키를 눌러 보는 것(입력을 비워 둔 채 실행해 확인했습니다)
 - 모델 내려받기가 중간에 끊겼을 때 이어받기(내려받기 라이브러리가 지원하는 기능이지만 직접 끊어 보지는 않았습니다)
-- CUDA Toolkit이 정말로 설치되지 않은 컴퓨터(경로에서 빼는 방식으로 흉내 냈습니다)
+- NVIDIA CUDA Toolkit이 정말로 설치되지 않은 컴퓨터(이 노트북에서 Toolkit을 찾지 못하게 해 놓고 실행하는 방식으로 흉내 냈습니다. 5번에 방법과 결과가 있습니다)
+- 윈도우의 Visual C++ 런타임 파일(`MSVCP140.dll`, `VCOMP140.DLL`)이 없는 컴퓨터(GPU 실행 패키지가 이 파일도 쓰는데, 이 노트북에는 이미 있었습니다)
+- 그래픽 드라이버가 오래된 컴퓨터(NVIDIA 문서에는 CUDA 13에 580 이상의 드라이버가 필요하다고 적혀 있습니다. 591.91에서만 확인했습니다)
+- `nvidia-cublas` 를 넣은 뒤(#14) 새 폴더에서 `setup.cmd` 로 처음부터 설치하는 것(이번에는 이미 있던 가상환경에 이 패키지 하나를 `pip` 로 설치했고, 그 뒤의 `setup.cmd` 는 "이미 설치됨"으로 지나갔습니다. 새로 설치할 때 `pip` 가 이 패키지를 찾는지는 실제 설치 없이 시험 실행(`pip install --dry-run`)으로만 확인했습니다)
 - 이 노트북 말고 다른 컴퓨터, 다른 GPU, VRAM 12GB 미만, CPU만 쓰는 실행, 파이썬 3.12 이외의 버전
 - 파이썬 패키지를 전부 새로 내려받는 설치(릴리스 zip으로 확인할 때 34개 중 33개는 이 노트북의 pip 캐시에서 설치됐습니다. 전부 새로 받은 것은 맨 처음 설치할 때뿐입니다)
 - 위기 신호 감지와 출력 검사가 놓치는 표현이 얼마나 되는지(준비한 사례로만 확인했습니다)

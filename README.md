@@ -55,11 +55,10 @@
 | --- | --- |
 | 윈도우 10 또는 11 (64비트) | 윈도우 11에서 확인했습니다. |
 | NVIDIA 그래픽카드 | 모델이 VRAM을 약 8.4GB 씁니다. **VRAM 12GB**(RTX 5070 Ti Laptop)에서 확인했습니다. |
-| NVIDIA 드라이버 | 최신 버전을 권장합니다(591.91에서 확인). |
-| [NVIDIA CUDA Toolkit 13](https://developer.nvidia.com/cuda-downloads) | GPU 실행 패키지가 이 안의 `cublas64_13.dll` 을 불러 씁니다. 13.4에서 확인했습니다. 설치한 뒤에는 터미널을 새로 열어야 합니다. |
+| NVIDIA 드라이버 | 최신 버전을 권장합니다(591.91에서 확인). NVIDIA 문서에 따르면 CUDA 13은 580 이상의 드라이버가 필요합니다. **NVIDIA CUDA Toolkit은 설치하지 않아도 됩니다.** GPU 실행에 필요한 CUDA 파일(cuBLAS)은 `setup.cmd` 가 파이썬 패키지로 함께 설치합니다. |
 | [Python 3.12](https://www.python.org/downloads/) | 설치할 때 "Add python.exe to PATH"를 체크하세요. 다른 버전(3.13 등)은 확인하지 못했습니다. |
-| 디스크 여유 공간 10GB 이상 | 모델 7.2GB + 파이썬 패키지 약 0.5GB (CUDA Toolkit은 별도) |
-| 인터넷 | **설치할 때만** 필요합니다(패키지와 모델 내려받기). 실행할 때는 필요 없습니다. |
+| 디스크 여유 공간 10GB 이상 | 모델 7.2GB + 파이썬 패키지 약 1GB(이 가운데 NVIDIA cuBLAS가 0.5GB) |
+| 인터넷 | **설치할 때만** 필요합니다(모델 7.2GB와 GPU 실행용 패키지 약 0.6GB 내려받기). 실행할 때는 필요 없습니다. |
 | [Node.js](https://nodejs.org) LTS | 코드를 직접 받아(`git clone`) 설치하거나 화면을 고칠 때만 필요합니다. 릴리스 묶음(zip)으로 설치하면 필요 없습니다. |
 | [Git](https://git-scm.com/download/win) | 코드를 직접 받아 관리할 때 필요합니다. |
 
@@ -72,11 +71,11 @@
 
 1. 이 저장소의 [Releases](https://github.com/16minsun-afk/maeum-talk/releases) 에서 `maeum-talk-v….zip` 을 내려받아 압축을 풉니다.
 2. 풀린 폴더에서 **`setup.cmd`** 를 더블클릭합니다.
-   - 파이썬 가상환경을 만들고 패키지를 설치합니다(몇 분).
+   - 파이썬 가상환경을 만들고 패키지를 설치합니다(몇 분). GPU 실행에 필요한 NVIDIA 파일(cuBLAS, 약 0.4GB)도 이때 함께 받습니다.
    - 모델 파일 두 개(합쳐 약 7.2GB)를 허깅페이스에서 `models` 폴더로 내려받습니다(인터넷 속도에 따라 수 분~수십 분).
    - `설치가 끝났습니다.` 가 보이면 끝입니다. 아무 키나 누르면 창이 닫힙니다.
    - 중간에 끊겼다면 다시 실행하세요. 끝난 단계는 건너뛰고, 모델은 받던 곳부터 이어서 받습니다.
-   - `[주의] NVIDIA CUDA 13 런타임…` 이 보이면 [준비물](#2-준비물)의 CUDA Toolkit 13을 설치하세요.
+   - `[주의] GPU 실행에 필요한 NVIDIA CUDA 13 런타임…` 이 보이면 [문제가 생겼을 때](#15-문제가-생겼을-때)를 확인하세요.
 3. **`start.cmd`** 를 더블클릭합니다. 브라우저에서 `http://localhost:8000` 이 열립니다.
 
 ### 방법 B. 코드를 받아서 설치 (직접 고쳐 보려면)
@@ -117,7 +116,7 @@ cd backend
 py -3.12 -m venv .venv
 ```
 
-서버에 필요한 패키지와 GPU 실행용 패키지를 설치합니다.
+서버에 필요한 패키지와 GPU 실행용 패키지를 설치합니다. (GPU 실행용 파일 약 0.6GB를 내려받습니다.)
 
 ```powershell
 .venv\Scripts\python -m pip install -r requirements.txt -r requirements-gpu.txt
@@ -279,7 +278,8 @@ cd ..\backend
 ### 모델을 돌리는 패키지에 대해 알아 둘 것
 
 - **버전을 0.3.36으로 고정했습니다.** `llama-cpp-python` 0.3.37의 윈도우용 파일은 AVX-512 명령어로 빌드되어 있습니다. AVX-512가 없는 CPU(이 노트북의 Intel Core Ultra 9 275HX 포함)에서는 모델을 불러오다가 `0xc000001d` 오류로 멈춥니다. 0.3.36은 정상 동작합니다. 버전을 올릴 때는 `scripts\check_gpu.py` 로 먼저 확인하세요.
-- **CUDA 13용으로 빌드된 파일(cu130)을 받습니다.** 이 파일은 NVIDIA CUDA Toolkit 13에 들어 있는 `cublas64_13.dll` 을 불러 쓰는데, 파이썬 패키지 안에는 들어 있지 않습니다. 그래서 CUDA Toolkit 13이 따로 설치되어 있어야 합니다. 없으면 화면과 `setup.cmd` 가 알려 줍니다.
+- **CUDA 13용으로 빌드된 파일(cu130)을 받습니다.** 이 파일은 NVIDIA의 계산 라이브러리 cuBLAS(`cublas64_13.dll`, `cublasLt64_13.dll`)를 불러 쓰는데, `llama-cpp-python` 안에는 들어 있지 않습니다. 그래서 NVIDIA가 PyPI에 올려 둔 패키지 `nvidia-cublas` 를 함께 설치합니다(`requirements-gpu.txt`, 내려받는 파일 약 404MB). 덕분에 **NVIDIA CUDA Toolkit을 따로 설치하지 않아도 됩니다.** 필요한 것은 그래픽 드라이버입니다.
+- **서버가 시작할 때 그 파일의 위치를 윈도우에 알려 줍니다.** 파이썬 패키지 안에 있는 DLL은 윈도우가 저절로 찾지 못합니다. 그래서 모델을 불러오기 전에 `nvidia-cublas` 가 설치된 폴더를 찾아, DLL을 찾는 경로(`PATH`)의 맨 앞에 넣습니다(`backend/app/engines/llama_cpp_engine.py` 의 `register_cuda_runtime`). 이 프로그램 안에서만 바뀌고 윈도우 설정은 건드리지 않습니다. CUDA Toolkit이 이미 설치된 컴퓨터에서도 패키지의 파일을 씁니다. `scripts\check_gpu.py` 를 실행하면 `CUDA 런타임(cuBLAS):` 줄에서 어느 파일을 쓰는지 볼 수 있습니다.
 
 ## 9. 이 노트북에서 잰 속도
 
@@ -388,7 +388,7 @@ $env:MAEUM_ENGINE = "fake"
 .venv\Scripts\python -m ruff check .
 ```
 
-`320 passed, 28 skipped` 가 나오면 정상입니다. 건너뛴 28개는 실제 모델이 필요한 테스트입니다.
+`332 passed, 28 skipped` 가 나오면 정상입니다. 건너뛴 28개는 실제 모델이 필요한 테스트입니다.
 
 ### 실제 모델(GPU) 테스트
 
@@ -423,7 +423,7 @@ npm test
 | `test_security.py` | 24 | 다른 사이트에서 온 요청, 너무 큰 요청을 거절하는지 |
 | `test_images.py` | 21 | 이미지가 아닌 파일 거절, 축소, EXIF 제거 |
 | `test_token_filter.py` | 33 | 모델이 쓸 수 있는 글자 규칙 |
-| 그 밖의 백엔드 테스트 | 24 | 상태 확인, 스트리밍, 화면 파일 내보내기, 상담 전화 목록, 모델을 불러오지 못했을 때의 안내 등 |
+| 그 밖의 백엔드 테스트 | 36 | 상태 확인, 스트리밍, 화면 파일 내보내기, 상담 전화 목록, GPU 실행에 필요한 CUDA 파일 찾기, 모델을 불러오지 못했을 때의 안내 등 |
 | `tests/gpu/test_real_model.py` | 28 | **실제 모델**이 진단·약 권유를 하지 않는지, 위기 때 상담 전화가 먼저 나오는지, 이미지 속 글을 읽는지, GPU에서 도는지 |
 | 프론트엔드 테스트 5개 파일 | 60 | 안내 문구 상시 표시, 상담 전화 카드의 순서, 이미지 첨부, 멈춤·다시 시도, 저장소를 쓰지 않는지 |
 
@@ -448,6 +448,7 @@ npm test
 | [#11](https://github.com/16minsun-afk/maeum-talk/pull/11) | `docs/release-record` | 첫 릴리스(v0.1.0) 기록 |
 | [#12](https://github.com/16minsun-afk/maeum-talk/pull/12) | `docs/final-checks` | 마지막 확인 결과 반영 |
 | [#13](https://github.com/16minsun-afk/maeum-talk/pull/13) | `docs/release-install-check` | 릴리스 zip으로 처음부터 설치해 본 결과 |
+| [#14](https://github.com/16minsun-afk/maeum-talk/pull/14) | `feature/cuda-runtime-pip` | CUDA Toolkit 없이도 GPU로 실행 |
 
 브랜치 이름은 `종류/내용` 으로 지었습니다. `feature/`(새 기능), `fix/`(고침), `docs/`(문서), `ci/`·`cd/`(자동화).
 
@@ -599,7 +600,7 @@ gh release delete v0.2.0 --cleanup-tag
 | `Python 3.12 를 찾을 수 없습니다` | [python.org](https://www.python.org/downloads/)에서 3.12를 설치하고 다시 실행합니다. |
 | 화면에 `백엔드 서버에 연결할 수 없어요` | 서버 창이 꺼져 있습니다. `start.cmd` 를 다시 실행하세요. |
 | 화면에 `모델을 불러오지 못했어요. 모델 파일이 없습니다…` | `backend` 폴더에서 `.venv\Scripts\python scripts\download_model.py` 를 실행합니다. |
-| 화면에 `모델을 불러오지 못했어요. … NVIDIA CUDA 13 런타임(cublas64_13.dll)을 찾지 못했습니다` | [NVIDIA CUDA Toolkit 13](https://developer.nvidia.com/cuda-downloads)을 설치하고, 서버 창을 닫은 뒤 `start.cmd` 를 다시 실행합니다. |
+| 화면에 `모델을 불러오지 못했어요. … NVIDIA CUDA 13 런타임(cublas64_13.dll)을 찾지 못했습니다` (또는 `setup.cmd` 끝의 `[주의]`) | GPU 실행에 필요한 패키지 `nvidia-cublas` 가 설치되지 않았습니다. 서버 창을 닫고 `setup.cmd` 를 다시 실행한 뒤 `start.cmd` 를 실행합니다. 그래도 같으면 `backend` 폴더에서 `.venv\Scripts\python -m pip install --force-reinstall -r requirements-gpu.txt` |
 | `0xc000001d` 또는 AVX-512 안내가 나옴 | `llama-cpp-python` 버전 문제입니다. `backend` 폴더에서 `.venv\Scripts\python -m pip install --force-reinstall -r requirements-gpu.txt` |
 | 화면에 `준비됨 · CPU(느림)` 이라고 나오거나 매우 느림 | GPU용이 아닌 `llama-cpp-python` 이 설치되었거나 `MAEUM_N_GPU_LAYERS=0` 으로 설정된 경우입니다. `backend` 폴더에서 `.venv\Scripts\python scripts\check_gpu.py` 를 실행해 확인하고, 필요하면 `.venv\Scripts\python -m pip install --force-reinstall -r requirements-gpu.txt` 로 다시 설치합니다. |
 | 모델을 불러오다 메모리가 모자라다고 나옴 | GPU를 쓰는 다른 프로그램(게임 등)을 끄거나, `.env` 에 `MAEUM_N_CTX=4096` 을 넣습니다. |
@@ -618,7 +619,9 @@ gh release delete v0.2.0 --cleanup-tag
 - **답변은 한글·영문·숫자·기본 문장부호로만 나옵니다.** 이모지, 한자, 다른 언어, 굵은 글씨 같은 꾸밈 기호는 나오지 않습니다. 아래 문제를 막으려고 일부러 제한했습니다.
 - **글자가 깨지던 문제의 근본 원인은 밝히지 못했습니다.** 모델이 문장 중간에 화면에 보이지 않는 특수 토큰(`<audio|>`)을 고른 뒤 `nbsp`, `\n` 같은 글자가 섞여 나오는 일이 답변 80개 중 12개에서 있었습니다. 한자가 섞이는 경우도 있었습니다. 온도 같은 생성 설정과 실행 옵션을 바꿔도 없어지지 않았습니다. 특수 토큰과 한글·영문 밖의 글자를 고르지 못하게 막은 뒤로는 200개 중 0개였습니다. 모델, 4비트 양자화, 실행 라이브러리 중 무엇이 원인인지는 확인하지 못했습니다. 자세한 숫자는 [`docs/test-results.md`](docs/test-results.md)에 있습니다.
 - **이미지 설명이 항상 정확하지는 않습니다.** 이미지 속 글자는 잘 읽었지만, 단순한 그림은 다르게 묘사하기도 했습니다(해와 집을 그린 그림을 "바다와 노을"이라고 설명한 적이 있습니다).
-- **이 노트북 한 대에서만 확인했습니다.** 다른 GPU, VRAM 12GB 미만, CPU만 쓰는 실행, 파이썬 3.12 이외의 버전, CUDA Toolkit이 없는 컴퓨터는 확인하지 못했습니다.
+- **이 노트북 한 대에서만 확인했습니다.** 다른 GPU, VRAM 12GB 미만, CPU만 쓰는 실행, 파이썬 3.12 이외의 버전은 확인하지 못했습니다.
+- **CUDA Toolkit이 실제로 설치되지 않은 컴퓨터에서는 확인하지 못했습니다.** 이 노트북에는 Toolkit이 설치되어 있어서, Toolkit 폴더를 찾지 못하게 한 상태(경로에서 빼고 `CUDA_PATH` 를 지움)로 실행해 확인했습니다. 그 상태에서 글·이미지 답변이 GPU로 나왔고, 실행 중에 쓰인 파일 가운데 Toolkit 폴더의 것은 없었습니다.
+- **GPU 실행 패키지는 윈도우의 Visual C++ 런타임 파일(`MSVCP140.dll`, `VCOMP140.DLL`)도 씁니다.** 이 노트북에는 이미 있어서, 이 파일이 없는 컴퓨터에서 어떻게 되는지는 확인하지 못했습니다. 없다면 Microsoft의 "Visual C++ 재배포 가능 패키지"를 설치해야 할 수 있습니다.
 - **한 번에 한 사람만 씁니다.** 답변은 동시에 하나만 만듭니다. 여러 사람이 쓰는 서비스로 만든 것이 아닙니다.
 - 지난 대화의 이미지는 다시 보내지 않습니다. 모델은 방금 보낸 이미지만 봅니다.
 
@@ -637,4 +640,5 @@ gh release delete v0.2.0 --cleanup-tag
 ## 18. 라이선스
 
 - 모델 `google/gemma-4-12B-it-qat-q4_0-gguf` 는 Apache-2.0 라이선스로 배포됩니다. 모델 파일은 이 저장소에 들어 있지 않고, 설치할 때 허깅페이스에서 내려받습니다.
+- GPU 실행에 쓰는 `nvidia-cublas`(NVIDIA cuBLAS)는 NVIDIA의 최종 사용자 라이선스(CUDA Toolkit과 같은 약관, 패키지 안의 `License.txt`)로 배포됩니다. 이 파일도 이 저장소와 릴리스 묶음에는 들어 있지 않고, 설치할 때 PyPI에서 내려받습니다.
 - 이 저장소의 코드에는 아직 라이선스를 정하지 않았습니다. 다른 사람이 가져다 쓰게 하려면 `LICENSE` 파일을 추가하세요(예: MIT).
