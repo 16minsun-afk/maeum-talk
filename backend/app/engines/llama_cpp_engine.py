@@ -11,13 +11,15 @@
 """
 
 import base64
+import contextlib
 import ctypes
+import importlib.util
 import io
 import logging
 import os
 import secrets
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from ..config import Settings
@@ -39,14 +41,19 @@ AVX512_HELP = (
 
 TOO_LONG_HELP = "대화가 너무 길어져서 답변을 만들 수 없어요. '새 대화'를 눌러 다시 시작해 주세요."
 
-# requirements-gpu.txt 가 설치하는 GPU용 빌드(cu130)는 NVIDIA CUDA 13 의 이 파일이 있어야 불러올 수 있습니다.
-# (파이썬 패키지 안에는 들어 있지 않고, NVIDIA CUDA Toolkit 13 을 설치하면 PATH 에 잡힙니다.)
+# requirements-gpu.txt 가 설치하는 GPU용 llama-cpp-python(cu130)은 NVIDIA CUDA 13 의 계산 라이브러리
+# cuBLAS 가 있어야 불러올 수 있습니다. DLL 이 서로를 부르는 순서는 이렇습니다(가져오기 표로 확인).
+#   llama.dll → ggml.dll → ggml-cuda.dll → cublas64_13.dll → cublasLt64_13.dll
+# 뒤의 두 파일은 llama-cpp-python 안에 들어 있지 않습니다. 대신 requirements-gpu.txt 가 NVIDIA 의
+# pip 패키지 `nvidia-cublas` 를 함께 설치하고, 아래 register_cuda_runtime() 이 그 위치를 윈도우에 알려 줍니다.
+# 그래서 NVIDIA CUDA Toolkit 을 따로 설치하지 않아도 됩니다(그래픽 드라이버는 필요합니다).
 CUDA_RUNTIME_DLL = "cublas64_13.dll"
+CUDA_RUNTIME_PACKAGE = "nvidia-cublas"
 
 CUDA_RUNTIME_HELP = (
     f"GPU 실행에 필요한 NVIDIA CUDA 13 런타임({CUDA_RUNTIME_DLL})을 찾지 못했습니다. "
-    "NVIDIA CUDA Toolkit 13 을 설치한 뒤(https://developer.nvidia.com/cuda-downloads) "
-    "터미널을 새로 열고 다시 실행하세요."
+    f"프로젝트 폴더의 setup.cmd 를 다시 실행하거나, backend 폴더에서 `pip install -r requirements-gpu.txt` 로 "
+    f"필요한 패키지({CUDA_RUNTIME_PACKAGE})를 설치한 뒤 다시 시작해 주세요."
 )
 
 # llama.cpp 가 붙여 둔 토큰 종류 표시
@@ -64,6 +71,63 @@ def _data_uri(image: bytes, mime: str) -> str:
     return f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}"
 
 
+def _nvidia_package_dirs() -> list[Path]:
+    """pip 가 NVIDIA 패키지를 풀어 두는 `nvidia` 폴더들(보통 .venv\\Lib\\site-packages\\nvidia)."""
+    try:
+        spec = importlib.util.find_spec("nvidia")
+    except (ImportError, ValueError):
+        return []
+    if spec is None or not spec.submodule_search_locations:
+        return []
+    return [Path(folder) for folder in spec.submodule_search_locations]
+
+
+def find_cuda_runtime_dirs(nvidia_dirs: Iterable[Path] | None = None) -> list[Path]:
+    """pip 로 설치한 NVIDIA 패키지 안에서 CUDA 런타임 DLL 이 들어 있는 폴더를 찾습니다. 없으면 빈 목록.
+
+    패키지 버전에 따라 DLL 이 놓이는 하위 폴더가 다를 수 있어서, 폴더 이름을 정해 두지 않고
+    `nvidia` 폴더 아래에서 파일 이름(cublas64_13.dll)으로 찾습니다.
+    """
+    if nvidia_dirs is None:
+        nvidia_dirs = _nvidia_package_dirs()
+    found: list[Path] = []
+    for root in nvidia_dirs:
+        for dll in sorted(Path(root).rglob(CUDA_RUNTIME_DLL)):
+            folder = dll.parent.resolve()
+            if folder not in found:
+                found.append(folder)
+    return found
+
+
+def register_cuda_runtime(
+    nvidia_dirs: Iterable[Path] | None = None, *, windows: bool | None = None
+) -> list[Path]:
+    """llama_cpp 를 불러오기 전에 부릅니다. CUDA 런타임 DLL 이 든 폴더를 윈도우가 DLL 을 찾는 곳에 더합니다.
+
+    돌려주는 값: 더한(또는 이미 더해 둔) 폴더 목록. 패키지가 없거나 윈도우가 아니면 아무것도 하지 않습니다.
+    그때는 예전처럼 PATH 에 있는 파일(NVIDIA CUDA Toolkit 을 설치한 경우)을 윈도우가 찾아 씁니다.
+    """
+    if windows is None:
+        windows = os.name == "nt"
+    if not windows:
+        return []
+    folders = find_cuda_runtime_dirs(nvidia_dirs)
+    for folder in folders:
+        text = str(folder)
+        if text in os.environ.get("PATH", "").split(os.pathsep):
+            continue  # 이미 더해 두었습니다.
+        # 윈도우가 DLL 을 찾는 방식은 두 가지이고, 불러오는 쪽이 어느 방식을 쓰느냐에 따라 보는 곳이 다릅니다.
+        #  ① os.add_dll_directory 로 알려 준 폴더: 파이썬의 기본 방식에서 봅니다.
+        #  ② PATH 환경 변수: 옛 방식에서 봅니다. llama-cpp-python 0.3.36 은 이 방식으로 DLL 을 불러옵니다.
+        #     (실험으로 확인: ①만 하면 llama.dll 을 불러오지 못하고, ②를 하면 불러옵니다.)
+        # 그래서 둘 다 합니다. PATH 는 이 프로그램(프로세스) 안에서만 바뀌고, 윈도우 설정은 건드리지 않습니다.
+        # 맨 앞에 넣기 때문에 CUDA Toolkit 이 설치된 컴퓨터에서도 버전을 맞춰 둔 pip 패키지의 파일을 씁니다.
+        with contextlib.suppress(OSError):
+            os.add_dll_directory(text)
+        os.environ["PATH"] = text + os.pathsep + os.environ.get("PATH", "")
+    return folders
+
+
 def cuda_runtime_on_path() -> bool:
     """CUDA 13 런타임 파일이 PATH 에 있는지 봅니다(윈도우가 실행 파일을 찾는 곳)."""
     for folder in os.environ.get("PATH", "").split(os.pathsep):
@@ -72,11 +136,16 @@ def cuda_runtime_on_path() -> bool:
     return False
 
 
+def cuda_runtime_available() -> bool:
+    """CUDA 13 런타임을 찾을 수 있는지 봅니다. pip 패키지 안이나 PATH(CUDA Toolkit) 어느 쪽이든 됩니다."""
+    return bool(find_cuda_runtime_dirs()) or cuda_runtime_on_path()
+
+
 def explain_library_failure(exc: BaseException, *, windows: bool | None = None) -> str:
     """llama-cpp-python 의 실행 파일을 불러오지 못했을 때, 무엇을 해야 하는지 알려 주는 문구."""
     if windows is None:
         windows = os.name == "nt"
-    if windows and not cuda_runtime_on_path():
+    if windows and not cuda_runtime_available():
         return CUDA_RUNTIME_HELP
     return (
         f"GPU 실행 패키지(llama-cpp-python)를 불러오지 못했습니다({type(exc).__name__}). backend 폴더에서 "
@@ -113,6 +182,8 @@ class LlamaCppEngine:
                 "`python scripts/download_model.py` 를 실행해 내려받으세요."
             )
 
+        # pip 로 설치한 CUDA 런타임(cuBLAS)의 위치를 먼저 알려 줘야 llama_cpp 의 DLL 을 불러올 수 있습니다.
+        register_cuda_runtime()
         try:
             import llama_cpp
             from llama_cpp.llama_chat_format import Gemma4ChatHandler
