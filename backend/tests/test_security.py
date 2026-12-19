@@ -15,7 +15,7 @@ def test_server_only_trusts_local_addresses_by_default(tmp_path):
 
 def test_defaults_do_not_depend_on_a_local_env_file():
     settings = Settings(_env_file=None)
-    assert settings.engine == "fake"
+    assert settings.engine == "llama_cpp"
     assert settings.gguf_repo == "google/gemma-4-12B-it-qat-q4_0-gguf"
     assert settings.enable_docs is False
 

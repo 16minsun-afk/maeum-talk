@@ -1,0 +1,20 @@
+# 실제 모델을 노트북 GPU(NVIDIA)에서 돌릴 때만 필요한 패키지입니다(CI에서는 설치하지 않음).
+#
+#   설치:  pip install -r requirements-gpu.txt
+#
+# llama-cpp-python은 PyPI에 소스만 올라와 있어서, 미리 빌드된 CUDA용 파일(휠)을
+# 프로젝트 공식 색인에서 받습니다. 아래 두 줄이 그 설정입니다.
+#   cu130 = CUDA 13.0용(이 노트북의 NVIDIA 드라이버 591.91에서 확인).
+#   드라이버가 오래돼 실행되지 않으면 cu130을 cu124로 바꿔 보세요.
+--extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu130
+--only-binary llama-cpp-python
+
+# 주의: 버전을 올리기 전에 꼭 읽어 주세요.
+# 0.3.37의 윈도우용 휠은 AVX-512 명령어를 쓰도록 빌드되어 있어서, AVX-512가 없는
+# CPU(이 노트북의 Intel Core Ultra 9 275HX 포함)에서는 모델을 불러오다가
+# "Windows Error 0xc000001d" 로 멈춥니다. 0.3.36(cu130)은 AVX2까지만 써서 정상 동작합니다.
+# 버전을 바꿨다면 `python scripts/check_gpu.py` 로 먼저 확인하세요.
+llama-cpp-python==0.3.36
+
+# 모델 파일을 허깅페이스에서 내려받을 때만 씁니다(scripts/download_model.py).
+huggingface-hub==2.8.0

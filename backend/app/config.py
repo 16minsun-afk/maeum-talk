@@ -26,8 +26,7 @@ class Settings(BaseSettings):
 
     # ── 모델 ────────────────────────────────────────────────
     # "llama_cpp": 실제 모델을 GPU에서 실행 / "fake": 모델 없이 정해진 답만 하는 테스트용
-    # (실제 모델 엔진은 다음 작업에서 추가합니다. 그때까지는 연습용 엔진이 기본값입니다.)
-    engine: Literal["llama_cpp", "fake"] = "fake"
+    engine: Literal["llama_cpp", "fake"] = "llama_cpp"
     models_dir: Path = REPO_DIR / "models"
     gguf_repo: str = "google/gemma-4-12B-it-qat-q4_0-gguf"
     gguf_file: str = "gemma-4-12b-it-qat-q4_0.gguf"
