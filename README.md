@@ -445,6 +445,7 @@ npm test
 | [#8](https://github.com/16minsun-afk/maeum-talk/pull/8) | `fix/setup-pause` | 더블클릭으로 설치하면 창이 바로 닫히던 문제 수정 |
 | [#9](https://github.com/16minsun-afk/maeum-talk/pull/9) | `fix/cuda-runtime-hint` | CUDA 런타임이 없을 때의 안내 추가 |
 | [#10](https://github.com/16minsun-afk/maeum-talk/pull/10) | `docs/readme` | 이 문서와 테스트 결과 |
+| [#11](https://github.com/16minsun-afk/maeum-talk/pull/11) | `docs/release-record` | 첫 릴리스(v0.1.0) 기록 |
 
 브랜치 이름은 `종류/내용` 으로 지었습니다. `feature/`(새 기능), `fix/`(고침), `docs/`(문서), `ci/`·`cd/`(자동화).
 
@@ -547,7 +548,7 @@ PR을 올리거나 `main` 에 합쳐질 때마다 깃허브의 컴퓨터에서 �
 모델이 노트북의 GPU에서 돌기 때문에 클라우드 서버에 자동으로 올리는 방식은 맞지 않습니다. 그래서 **내려받아 바로 실행하는 묶음(zip)을 자동으로 만드는 것**을 배포로 삼았습니다.
 
 - `main` 에 합쳐질 때마다: 묶음을 만들어 Actions 실행 기록의 **Artifacts**에 14일간 보관합니다.
-- 버전 태그를 올리면: 묶음을 [Releases](https://github.com/16minsun-afk/maeum-talk/releases) 에 자동으로 올립니다.
+- 버전 태그를 올리면: 묶음을 [Releases](https://github.com/16minsun-afk/maeum-talk/releases) 에 자동으로 올립니다. 첫 릴리스 [v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0) 을 이렇게 올렸습니다.
 
 새 버전을 내는 방법:
 
@@ -565,6 +566,12 @@ git tag v0.2.0
 
 ```powershell
 git push origin v0.2.0
+```
+
+태그를 올리고 몇 분 뒤 Releases 화면에 새 릴리스가 생깁니다. 잘못 올린 릴리스는 아래 명령으로 태그와 함께 지울 수 있습니다(지우면 되돌릴 수 없습니다).
+
+```powershell
+gh release delete v0.2.0 --cleanup-tag
 ```
 
 ## 14. 설정 바꾸기

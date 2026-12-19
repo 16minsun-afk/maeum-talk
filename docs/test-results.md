@@ -19,8 +19,9 @@
 | GPU 사용 | 49개 층 전부 GPU, 모델이 VRAM 약 8.4GB 사용 |
 | 응답 시간 | 글: 첫 글자 0.3초 · 전체 1.3~1.5초 · 초당 약 60토큰 / 이미지: 살펴보기 0.4초 + 답변 1.5초 |
 | 브라우저에서 직접 사용 | 글 대화, 위기 안내, 이미지 대화, 멈춤, 도움받을 수 있는 곳 모두 동작 |
-| 깃허브 CI | `main` 에 합쳐진 9번 모두 통과 |
-| 깃허브 CD(Release 워크플로) | 실행된 4번 모두 통과 |
+| 깃허브 CI | `main` 에 합쳐진 10번 모두 통과 |
+| 깃허브 CD(Release 워크플로) | `main` 에서 5번, 버전 태그 `v0.1.0` 에서 1번 실행해 모두 통과 |
+| 깃허브 릴리스 | 태그 `v0.1.0` 을 올리자 [릴리스](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0)에 묶음(zip)이 자동으로 올라감 |
 
 ## 2. 백엔드 테스트
 
@@ -405,8 +406,22 @@ python scripts/check_gpu.py
 | #7 같은 답이 반복되던 문제 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50548511030) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50548510936) |
 | #8 설치 창이 바로 닫히던 문제 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50548563647) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50548563638) |
 | #9 CUDA 런타임 안내 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50549214081) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50549214074) |
+| #10 README와 테스트 결과 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50549815786) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50549815812) |
 
-이 문서가 들어 있는 PR(#10)과 그 뒤의 실행은 위의 "전체 기록" 링크에서 볼 수 있습니다.
+이 표 뒤의 실행(이 기록을 추가한 PR #11 포함)은 위의 "전체 기록" 링크에서 볼 수 있습니다.
+
+### 버전 태그로 릴리스 올리기
+
+`main` 에 합쳐질 때는 묶음을 만들어 보관하는 데까지만 하고, 릴리스에 올리는 단계는 버전 태그를 올렸을 때만 돕니다. 이 단계까지 확인하려고 #10을 합친 `main` 에 태그 `v0.1.0` 을 올렸습니다.
+
+| 확인한 것 | 결과 |
+| --- | --- |
+| 태그로 시작된 Release 실행 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50550209181) ("묶음 만들기"와 "깃허브 릴리스에 올리기" 모두) |
+| 만들어진 릴리스 | [마음톡 v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0) |
+| 릴리스에 올라간 파일 | `maeum-talk-v0.1.0.zip` (665,979바이트, 약 0.67MB) |
+| 릴리스 설명 | `scripts/release-notes.md` 의 설치 방법과, 합쳐진 PR 목록(#1~#10)이 들어감 |
+
+릴리스에 올라간 zip을 내려받아 풀어 보는 것은 하지 않았습니다(아래 10번 참고).
 
 CI는 리눅스와 윈도우 두 곳에서 백엔드를 검사하고(`ruff`, `pytest`), 프론트엔드를 검사합니다(`eslint`, `vitest`, `vite build`). CI에는 GPU가 없어서 실제 모델 대신 연습용 엔진으로 서버의 동작을 확인합니다.
 
