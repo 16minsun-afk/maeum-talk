@@ -1,0 +1,6 @@
+# 백엔드 API를 실행하는 데 필요한 패키지입니다(모델 실행용 패키지는 requirements-gpu.txt).
+fastapi==0.168.3
+uvicorn==0.58.0
+python-multipart==0.0.37
+pydantic-settings==2.16.4
+pillow==13.0.0
