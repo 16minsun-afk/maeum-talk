@@ -1,0 +1,5 @@
+# 테스트와 코드 검사에 쓰는 패키지입니다.
+pytest==9.2.0
+# FastAPI의 테스트용 브라우저(TestClient)가 쓰는 HTTP 라이브러리
+httpx2==2.18.1
+ruff==0.17.8

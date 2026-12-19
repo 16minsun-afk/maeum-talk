@@ -1,0 +1,16 @@
+# 줄바꿈을 LF로 통일합니다(윈도우와 CI 리눅스에서 같은 결과가 나오도록).
+* text=auto eol=lf
+
+# 윈도우에서 더블클릭으로 실행하는 스크립트는 CRLF가 안전합니다.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# 바이너리
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.gguf binary
