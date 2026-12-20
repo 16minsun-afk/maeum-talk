@@ -21,6 +21,14 @@ export const SELECTION_NOTES = {
   few_candidates: '찾은 장소가 많지 않아서, 찾은 곳을 모두 넣었어요.',
 }
 
+// 도보·대중교통 여행에서, 하루에 들르는 곳이 서로 가깝도록 골랐을 때의 안내
+const NEARBY_TAIL =
+  '하루에 들르는 곳이 서로 가깝도록 골랐어요. 그래서 취향에 맞아도 멀리 떨어진 곳은 빠지고, 가까이 있는 다른 곳이 대신 들어갔을 수 있어요.'
+export const NEARBY_NOTES = {
+  walk: `걸어서 다니는 여행이라, ${NEARBY_TAIL}`,
+  transit: `대중교통으로 다니는 여행이라, ${NEARBY_TAIL}`,
+}
+
 // 길찾기 대신 직선거리로 어림했을 때의 이유
 export const ROUTE_NOTES = {
   auth: '카카오 REST API 키가 올바르지 않아서',

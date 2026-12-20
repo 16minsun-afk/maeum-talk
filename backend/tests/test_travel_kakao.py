@@ -119,6 +119,39 @@ def test_search_result_keeps_only_what_kakao_told_us():
     assert place.url == "https://place.map.kakao.com/26338954"
 
 
+def test_first_page_is_asked_without_a_page_number_and_later_pages_with_one():
+    client, opener = client_with({"documents": []})
+
+    client.search_keyword("부산 관광명소", category_group_code="AT4", page=1)
+    assert "page" not in opener.params, "첫 쪽은 예전과 똑같은 요청입니다"
+
+    client.search_keyword("부산 관광명소", category_group_code="AT4", page=2)
+    assert opener.params == {
+        "query": "부산 관광명소",
+        "size": "15",
+        "category_group_code": "AT4",
+        "page": "2",
+    }
+
+    client.search_keyword("부산 관광명소", page=999)
+    assert opener.params["page"] == "45", "카카오가 받는 마지막 쪽은 45쪽입니다"
+
+
+@pytest.mark.parametrize(
+    ("meta", "is_end"),
+    [
+        ({"is_end": False}, False),
+        ({"is_end": True}, True),
+        ({}, True),  # 알려 주지 않으면 더 없다고 봅니다.
+        ({"is_end": "false"}, True),  # 참·거짓이 아닌 값은 믿지 않습니다.
+        (None, True),
+    ],
+)
+def test_search_result_says_whether_more_pages_exist(meta, is_end):
+    client, _ = client_with({"documents": [PLACE_DOC], "meta": meta})
+    assert client.search_keyword("부산 관광명소").is_end is is_end
+
+
 def test_search_near_a_point_sends_coordinates_and_a_bounded_radius():
     client, opener = client_with({"documents": []})
     client.search_keyword("맛집", category_group_code="FD6", x=129.16, y=35.15, radius=99999, sort="accuracy")

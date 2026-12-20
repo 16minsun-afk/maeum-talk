@@ -500,6 +500,76 @@ describe('여행 계획 보기', () => {
     expect(screen.getByRole('list', { name: '계획을 볼 때 알아 둘 점' })).toHaveTextContent(message)
   })
 
+  it.each([
+    ['walk', '걸어서 다니는 여행이라, 하루에 들르는 곳이 서로 가깝도록 골랐어요.'],
+    ['transit', '대중교통으로 다니는 여행이라, 하루에 들르는 곳이 서로 가깝도록 골랐어요.'],
+  ])('가까운 곳끼리 고른 계획(%s)이면 그렇게 골랐다는 것과 빠진 곳을 넣는 방법을 알린다', async (mode, message) => {
+    await withPlan({ plan: samplePlan({ mode, nearby: true }) })
+    const notes = screen.getByRole('list', { name: '계획을 볼 때 알아 둘 점' })
+    expect(notes).toHaveTextContent(message)
+    expect(notes).toHaveTextContent('그래서 취향에 맞아도 멀리 떨어진 곳은 빠지고, 가까이 있는 다른 곳이 대신 들어갔을 수 있어요.')
+    expect(notes).toHaveTextContent("코스에 넣지 않은 곳은 아래 '더 볼 만한 곳'에서 넣을 수 있어요.")
+  })
+
+  it('가까운 곳끼리 골랐어도 남은 후보가 없으면 "더 볼 만한 곳"을 말하지 않는다', async () => {
+    await withPlan({ plan: samplePlan({ mode: 'walk', nearby: true, extras: [] }) })
+    const notes = screen.getByRole('list', { name: '계획을 볼 때 알아 둘 점' })
+    expect(notes).toHaveTextContent('서로 가깝도록 골랐어요.')
+    expect(notes).not.toHaveTextContent('더 볼 만한 곳')
+  })
+
+  it.each([
+    ['자동차 여행', { mode: 'car', nearby: false }],
+    ['가까이 모인 곳을 찾지 못한 도보 여행', { mode: 'walk', nearby: false }],
+    ['이 값이 없는 예전 계획', { mode: 'walk' }],
+  ])('%s에는 가까운 곳끼리 골랐다는 안내를 띄우지 않는다', async (_name, overrides) => {
+    await withPlan({ plan: samplePlan(overrides) })
+    expect(screen.getByRole('list', { name: '계획을 볼 때 알아 둘 점' })).not.toHaveTextContent('서로 가깝도록')
+  })
+
+  it('걷기에 먼 날은 그날 일정 위에 걷는 시간을 알려 주고, 날짜 탭에도 표시한다', async () => {
+    const plan = samplePlan({ mode: 'walk' })
+    plan.days[0].legs[1] = { ...plan.days[0].legs[1], minutes: 165, distance_m: 11300, estimated: true }
+    const { user } = await withPlan({ plan })
+
+    const warnings = screen.getByRole('list', { name: '1일차에서 확인할 점' })
+    expect(warnings).toHaveTextContent('이 날은 걷는 시간이 길어요.')
+    expect(warnings).toHaveTextContent('장소 사이를 걷는 시간은 모두 약 2시간 55분이에요.')
+    expect(warnings).toHaveTextContent('가장 긴 구간: 바다식당 → 동백숲길, 약 2시간 45분(11.3km, 어림값).')
+    expect(within(warnings).getAllByRole('listitem')).toHaveLength(1)
+
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs[0]).toHaveTextContent('확인할 점 있음')
+    expect(tabs[1]).not.toHaveTextContent('확인할 점 있음')
+
+    // 다른 날로 옮기면 그날의 것만 보여 줍니다(둘째 날은 15분만 걷습니다).
+    await user.click(tabs[1])
+    expect(screen.queryByRole('list', { name: /일차에서 확인할 점$/ })).toBeNull()
+  })
+
+  it('밤늦게 끝나는 날은 이동 수단과 상관없이 끝나는 시각을 알려 준다', async () => {
+    const plan = samplePlan()
+    plan.days[1].stops[1] = { ...plan.days[1].stops[1], arrive: '23:20', leave: '24:30' }
+    const { user } = await withPlan({ plan })
+
+    expect(screen.queryByRole('list', { name: /일차에서 확인할 점$/ })).toBeNull()
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs[0]).not.toHaveTextContent('확인할 점 있음')
+    expect(tabs[1]).toHaveTextContent('확인할 점 있음')
+
+    await user.click(tabs[1])
+    const warnings = screen.getByRole('list', { name: '2일차에서 확인할 점' })
+    expect(warnings).toHaveTextContent('이 날은 밤늦게 끝나요(마지막 장소에서 나오는 시각: 다음 날 00:30).')
+    expect(warnings).toHaveTextContent("장소를 '빼기'로 빼거나, 더 이른 시각에 시작하도록 다시 만들어 보세요.")
+  })
+
+  it('확인할 점이 없으면 그 칸도 날짜 탭의 표시도 만들지 않는다', async () => {
+    await withPlan()
+    expect(screen.queryByRole('list', { name: /일차에서 확인할 점$/ })).toBeNull()
+    expect(screen.queryByText(/확인할 점 있음/)).toBeNull()
+    expect(document.querySelector('.days__warn')).toBeNull()
+  })
+
   it('AI가 쓴 소개글에는 AI가 썼다는 표시를 붙이고, 없으면 그 칸을 만들지 않는다', async () => {
     const first = await withPlan()
     expect(screen.getByText('AI가 쓴 소개글')).toBeInTheDocument()
@@ -915,6 +985,47 @@ describe('코스 고치기', () => {
     expect(screen.getByRole('list', { name: '계획을 볼 때 알아 둘 점' })).toHaveTextContent(
       '오늘 쓸 수 있는 카카오 길찾기 무료 사용량을 다 써서',
     )
+  })
+
+  it('먼 장소를 빼서 걷는 시간이 줄면 확인할 점도 사라진다', async () => {
+    const plan = samplePlan({ mode: 'walk' })
+    plan.days[0].legs[1] = { ...plan.days[0].legs[1], minutes: 165, distance_m: 11300 }
+    const { user } = await withPlan({ plan, day: dayReply() })
+    expect(screen.getByRole('list', { name: '1일차에서 확인할 점' })).toHaveTextContent('걷는 시간이 길어요')
+
+    // 다시 계산한 결과: 남은 두 곳 사이는 걸어서 20분
+    await user.click(screen.getByRole('button', { name: '동백숲길 빼기' }))
+    await waitFor(() => expect(stopNames()).toEqual(['바다전망대', '식사바다식당']))
+    expect(screen.queryByRole('list', { name: /일차에서 확인할 점$/ })).toBeNull()
+    expect(screen.queryByText(/확인할 점 있음/)).toBeNull()
+  })
+
+  it('먼 장소를 넣어서 걷는 시간이 길어지면 확인할 점이 새로 생긴다', async () => {
+    const far = (_path, init) => {
+      const { stops } = JSON.parse(init.body)
+      const legs = stops.slice(1).map((item, index) => ({
+        distance_m: index === stops.length - 2 ? 6200 : 800,
+        duration_s: index === stops.length - 2 ? 5400 : 700,
+        minutes: index === stops.length - 2 ? 90 : 15,
+        estimated: false,
+        detail: '',
+        fare: null,
+        path: [
+          [stops[index].x, stops[index].y],
+          [item.x, item.y],
+        ],
+      }))
+      const times = stops.map((_item, index) => ({ arrive: `1${index}:00`, leave: `1${index}:40` }))
+      return jsonResponse({ legs, times, routes: { estimated: false, problem: null } })
+    }
+    const plan = samplePlan({ mode: 'walk', routes: { estimated: false, problem: null } })
+    const { user } = await withPlan({ plan, day: far })
+    expect(screen.queryByRole('list', { name: /일차에서 확인할 점$/ })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: '강변공원 1일차에 넣기' }))
+    const warnings = await screen.findByRole('list', { name: '1일차에서 확인할 점' })
+    expect(warnings).toHaveTextContent('가장 긴 구간: 동백숲길 → 강변공원, 약 1시간 30분(6.2km).')
+    expect(screen.getAllByRole('tab')[0]).toHaveTextContent('확인할 점 있음')
   })
 
   it('고친 코스가 지도에도 다시 그려진다', async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { dayWarnings } from './dayCheck.js'
 import { downloadIcs } from './ics.js'
 import {
   categoryLabel,
@@ -9,6 +10,7 @@ import {
   fareLabel,
   KIND_LABELS,
   MODE_LABELS,
+  NEARBY_NOTES,
   ROUTE_NOTES,
   SELECTION_NOTES,
   tripLengthLabel,
@@ -76,6 +78,9 @@ export default function PlanView({
   const dayIndex = Math.min(activeDay, plan.days.length - 1)
   const day = plan.days[dayIndex]
   const view = useMemo(() => mapViewOf(plan, dayIndex), [plan, dayIndex])
+  // 날마다 확인할 점(걷는 시간이 긴 날, 밤늦게 끝나는 날). 코스를 고치면 다시 계산됩니다.
+  const warningsByDay = useMemo(() => plan.days.map((item) => dayWarnings(item, plan.mode)), [plan])
+  const warnings = warningsByDay[dayIndex]
   const dayUrl = directionsUrl(plan.mode, day.stops)
   const lastDate = plan.days[plan.days.length - 1].date
   const full = day.stops.length >= maxStops
@@ -109,6 +114,10 @@ export default function PlanView({
   }
   if (plan.selection.by === 'order') {
     notes.push(SELECTION_NOTES[plan.selection.reason] ?? SELECTION_NOTES.model_error)
+  }
+  if (plan.nearby && NEARBY_NOTES[plan.mode]) {
+    const more = plan.extras.length > 0 ? " 코스에 넣지 않은 곳은 아래 '더 볼 만한 곳'에서 넣을 수 있어요." : ''
+    notes.push(`${NEARBY_NOTES[plan.mode]}${more}`)
   }
   if (plan.routes.estimated) {
     const reason = ROUTE_NOTES[plan.routes.problem] ?? '카카오 길찾기를 쓰지 못한 구간이 있어서'
@@ -168,6 +177,14 @@ export default function PlanView({
             onClick={() => showDay(index)}
           >
             {item.day}일차 <small>{dateLabel(item.date)}</small>
+            {warningsByDay[index].length > 0 && (
+              <>
+                <span className="days__warn" aria-hidden="true">
+                  !
+                </span>
+                <span className="visually-hidden"> 확인할 점 있음</span>
+              </>
+            )}
           </button>
         ))}
       </div>
@@ -176,6 +193,14 @@ export default function PlanView({
         <p className="tform__problem" role="alert">
           {editError}
         </p>
+      )}
+
+      {warnings.length > 0 && (
+        <ul className="plan__warnings" aria-label={`${day.day}일차에서 확인할 점`}>
+          {warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
       )}
 
       <ol className="stops" aria-label={`${day.day}일차 일정`}>

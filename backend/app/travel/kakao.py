@@ -38,6 +38,8 @@ CAR_PATH = "/v1/directions"
 
 # 자동차·도보 길찾기는 한 번에 경유지를 5곳까지 받습니다(출발 + 경유 5 + 도착 = 7곳).
 MAX_POINTS_PER_ROUTE = 7
+# 장소 검색에서 받을 수 있는 마지막 쪽(카카오 문서: page 는 1~45, 한 쪽에 15곳까지)
+MAX_SEARCH_PAGE = 45
 # 응답이 지나치게 크면 읽다가 그만둡니다.
 _MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 # 연결 문제(응답을 받지 못함)일 때 같은 요청을 보내 보는 횟수. 처음 1번 + 다시 1번
@@ -95,6 +97,8 @@ class SearchResult:
     places: list[Place]
     # 카카오가 검색어에서 알아본 지역 이름(예: "부산광역시"). 못 알아봤으면 None
     region: str | None = None
+    # 이 쪽이 마지막 쪽인지. False면 다음 쪽(page)을 더 물을 수 있습니다.
+    is_end: bool = True
 
 
 @dataclass(frozen=True)
@@ -124,8 +128,9 @@ class KakaoClient(Protocol):
         radius: int | None = None,
         size: int = 15,
         sort: str | None = None,
+        page: int = 1,
     ) -> SearchResult:
-        """검색어로 장소를 찾습니다."""
+        """검색어로 장소를 찾습니다. `page` 는 결과의 몇 번째 쪽인지(1부터)입니다."""
 
     def route_car(self, points: Sequence[Point]) -> list[Leg]:
         """자동차 길. 점이 n개면 구간 n-1개를 돌려줍니다(최대 7곳)."""
@@ -223,10 +228,14 @@ def parse_places(data) -> SearchResult:
             )
         )
     region = None
+    is_end = True
     meta = data.get("meta")
-    if isinstance(meta, dict) and isinstance(meta.get("same_name"), dict):
-        region = _text(meta["same_name"].get("selected_region"), 40) or None
-    return SearchResult(places=places, region=region)
+    if isinstance(meta, dict):
+        if isinstance(meta.get("same_name"), dict):
+            region = _text(meta["same_name"].get("selected_region"), 40) or None
+        # 카카오가 분명하게 "더 있다"(false)고 할 때만 다음 쪽이 있다고 봅니다.
+        is_end = meta.get("is_end") is not False
+    return SearchResult(places=places, region=region, is_end=is_end)
 
 
 def parse_car(data, legs_expected: int) -> list[Leg]:
@@ -395,8 +404,11 @@ class HttpKakaoClient:
         radius: int | None = None,
         size: int = 15,
         sort: str | None = None,
+        page: int = 1,
     ) -> SearchResult:
         params = {"query": query, "size": str(max(1, min(size, 15)))}
+        if page > 1:  # 카카오가 받는 범위는 1~45쪽입니다.
+            params["page"] = str(min(int(page), MAX_SEARCH_PAGE))
         if category_group_code:
             params["category_group_code"] = category_group_code
         if x is not None and y is not None:

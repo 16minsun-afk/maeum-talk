@@ -6,6 +6,7 @@
 """
 
 import json
+import math
 import urllib.parse
 from collections.abc import Sequence
 
@@ -40,6 +41,20 @@ def spot(place_id: str, name: str, x: float, y: float, category="여행 > 관광
         x=x,
         y=y,
     )
+
+
+def east_of(point: Point, meters: float) -> Point:
+    """point 에서 동쪽으로 meters 만큼 떨어진 곳"""
+    x, y = point
+    return (x + meters / (111_195 * math.cos(math.radians(y))), y)
+
+
+def row_of_spots(prefix: str, start: Point, gap_m: float, count: int) -> list[Place]:
+    """start 에서 동쪽으로 gap_m 미터씩 떨어진 장소 count 곳(이름은 "연습<prefix>1", "연습<prefix>2" …)"""
+    return [
+        spot(f"{prefix}{number}", f"연습{prefix}{number}", *east_of(start, gap_m * (number - 1)))
+        for number in range(1, count + 1)
+    ]
 
 
 # 세 동네에 세 곳씩(동쪽 바닷가 / 원도심 / 북동쪽). 가까운 곳끼리 같은 날이 되는지 볼 때 씁니다.
@@ -89,6 +104,9 @@ class FakeKakao:
         break_error: KakaoError | None = None,
         route_error: KakaoError | None = None,
         breaks: bool = True,
+        breaks_from_m: int = 0,
+        page_size: int | None = None,
+        page_error: KakaoError | None = None,
         errors: dict[str, KakaoError] | None = None,
         off_road: Sequence[Point] = (),
         no_transit_under_m: float = 0.0,
@@ -100,6 +118,9 @@ class FakeKakao:
         search_error: 명소 검색에서 낼 오류 / break_error: 식사·카페 검색에서 낼 오류
         route_error : 길찾기에서 낼 오류(자동차·도보·대중교통 모두)
         breaks      : False면 식사·카페 자리를 하나도 돌려주지 않습니다.
+        breaks_from_m : 이보다 좁은 반경으로 찾으면 식사·카페 자리가 없습니다(가까이에 가게가 없는 곳 흉내).
+        page_size   : 명소 검색 결과를 한 쪽에 이만큼씩 나눠 줍니다(비우면 한 쪽에 모두 줍니다).
+        page_error  : 둘째 쪽부터 낼 오류
 
         아래는 실제 카카오에서 본 동작을 흉내 낼 때 씁니다.
         errors      : 길찾기 종류("car"·"walk"·"transit")별로 낼 오류
@@ -114,6 +135,9 @@ class FakeKakao:
         self._break_error = break_error
         self._route_error = route_error
         self._breaks = breaks
+        self._breaks_from_m = breaks_from_m
+        self._page_size = page_size
+        self._page_error = page_error
         self._errors = dict(errors or {})
         self._off_road = set(off_road)
         self._no_transit_under_m = no_transit_under_m
@@ -136,13 +160,15 @@ class FakeKakao:
 
     # ── 카카오 흉내 ──
     def search_keyword(
-        self, query, *, category_group_code=None, x=None, y=None, radius=None, size=15, sort=None
+        self, query, *, category_group_code=None, x=None, y=None, radius=None, size=15, sort=None, page=1
     ) -> SearchResult:
-        self._note("search", query=query, group=category_group_code, x=x, y=y, radius=radius)
+        # 첫 쪽을 묻는 요청은 예전과 똑같이 적어 둡니다(쪽 번호는 둘째 쪽부터 적습니다).
+        paging = {"page": page} if page > 1 else {}
+        self._note("search", query=query, group=category_group_code, x=x, y=y, radius=radius, **paging)
         if x is not None:  # 좌표 근처에서 식사·카페 자리 찾기
             if self._break_error is not None:
                 raise self._break_error
-            if not self._breaks:
+            if not self._breaks or (radius or 0) < self._breaks_from_m:
                 return SearchResult(places=[])
             self._made += 1
             label, category = (
@@ -166,7 +192,17 @@ class FakeKakao:
         if self._search_error is not None:
             raise self._search_error
         keyword = query.split()[-1]
-        return SearchResult(places=list(self._by_keyword.get(keyword, self._places)), region=self._region)
+        places = list(self._by_keyword.get(keyword, self._places))
+        if self._page_size is None:
+            return SearchResult(places=places if page == 1 else [], region=self._region)
+        if page > 1 and self._page_error is not None:
+            raise self._page_error
+        start = (page - 1) * self._page_size
+        return SearchResult(
+            places=places[start : start + self._page_size],
+            region=self._region,
+            is_end=start + self._page_size >= len(places),
+        )
 
     def _legs(
         self, kind: str, points: Sequence[Point], speed: float, detour: float = 1.2, **extra
