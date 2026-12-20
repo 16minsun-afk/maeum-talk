@@ -1,5 +1,7 @@
 """장소를 날짜별 코스와 시간표로 엮는 계산(`travel/planner.py`)과 모델 지시문(`travel/prompts.py`)을 확인합니다."""
 
+import math
+
 import pytest
 from travel_fakes import ATTRACTIONS, EAST, NORTH_EAST, NOT_ATTRACTIONS, OLD_TOWN, FakeKakao, spot
 
@@ -16,6 +18,7 @@ from app.travel.planner import (
     distance_m,
     estimate_leg,
     gather_candidates,
+    leg_json,
     order_tour,
     route_stops,
     schedule,
@@ -255,6 +258,135 @@ def test_estimate_uses_walking_for_short_transit_hops():
     far = ((129.0, 35.0), (129.1, 35.0))
     assert estimate_leg(*far, "car").duration_s < estimate_leg(*far, "transit").duration_s
     assert estimate_leg(*far, "transit").duration_s < estimate_leg(*far, "walk").duration_s
+
+
+# ── 실제 카카오에서 본 일들(2026-12-20) ───────────────────────
+
+START = (129.0, 35.0)
+
+
+def east_of(point, meters):
+    """point 에서 동쪽으로 meters 만큼 떨어진 곳"""
+    x, y = point
+    return (x + meters / (111_195 * math.cos(math.radians(y))), y)
+
+
+@pytest.mark.parametrize("mode", ["car", "walk"])
+def test_a_place_far_from_any_road_spoils_only_its_own_legs(mode):
+    """산 위 전망대처럼 길에서 먼 곳이 하나 끼면 카카오는 묶음 전체에 '길 없음'이라고 답합니다.
+
+    그날 전체를 어림하지 않고, 그 곳에 닿는 구간만 어림해야 합니다.
+    """
+    kakao, log = FakeKakao(off_road=[POINTS[2]]), RouteLog()
+    legs = route_stops(kakao, mode, POINTS[:5], log)
+    assert [leg.estimated for leg in legs] == [False, True, True, False]
+    # 묶음으로 한 번 묻고, 안 되면 구간마다 한 번씩 다시 묻습니다.
+    assert [len(request["points"]) for request in kakao.of(mode)] == [5, 2, 2, 2, 2]
+    assert log.estimated and log.problems == {"no_route"} and log.stopped is None
+    assert all(len(leg.path) >= 2 for leg in legs)
+
+
+def test_asking_leg_by_leg_stops_at_a_key_or_quota_problem():
+    class Fussy(FakeKakao):
+        """여러 곳을 한꺼번에 물으면 '길 없음', 두 곳만 물으면 '한도 넘음'"""
+
+        def route_car(self, points):
+            if len(points) == 2:
+                self._note("car", points=list(points))
+                raise KakaoError("quota")
+            return super().route_car(points)
+
+    kakao, log = Fussy(off_road=[POINTS[1]]), RouteLog()
+    legs = route_stops(kakao, "car", POINTS[:4], log)
+    assert all(leg.estimated for leg in legs)
+    assert len(kakao.of("car")) == 2, "묶음 1번 + 구간 1번. 그 뒤로는 묻지 않습니다"
+    assert log.stopped == "quota"
+
+
+@pytest.mark.parametrize("mode", ["car", "walk"])
+def test_two_stops_at_the_same_spot_need_no_routing(mode):
+    kakao = FakeKakao()
+    (leg,) = route_stops(kakao, mode, [START, east_of(START, 10)], RouteLog())
+    assert (leg.distance_m, leg.duration_s, leg.estimated) == (0, 0, False)
+    assert kakao.calls == 0
+
+
+def test_short_transit_hops_are_walked():
+    """대중교통을 골라도 가까운 곳은 걷는 길로 안내합니다(버스·지하철 길은 묻지 않습니다)."""
+    kakao, log = FakeKakao(), RouteLog()
+    (leg,) = route_stops(kakao, "transit", [START, east_of(START, 400)], log)
+    assert [request["kind"] for request in kakao.requests] == ["walk"]
+    assert leg.detail == "도보" and leg.fare is None and not leg.estimated
+    assert len(leg.path) >= 2
+    assert not log.estimated and not log.problems
+
+
+def test_short_hop_with_a_long_walk_takes_the_quicker_of_walk_and_ride():
+    hop = [START, east_of(START, 700)]
+    # 걷는 길이 멀리 돌아가서 20분을 넘는 곳: 700m × 3 ÷ 초속 1.2m = 약 1750초
+    kakao = FakeKakao(walk_detour=3.0)
+    (leg,) = route_stops(kakao, "transit", hop, RouteLog())
+    assert [request["kind"] for request in kakao.requests] == ["walk", "transit"]
+    assert leg.detail == "버스, 환승 1회"
+
+    class SlowBus(FakeKakao):
+        def route_transit(self, start, end):
+            self._note("transit", points=[start, end])
+            return Leg(2000, 3000, [start, end], detail="버스")
+
+    (leg,) = route_stops(SlowBus(walk_detour=3.0), "transit", hop, RouteLog())
+    assert leg.detail == "도보"
+
+
+@pytest.mark.parametrize(("code", "stopped"), [("no_route", None), ("quota", "quota")])
+def test_a_long_walk_is_still_used_when_there_is_no_ride(code, stopped):
+    kakao, log = FakeKakao(walk_detour=3.0, errors={"transit": KakaoError(code)}), RouteLog()
+    (leg,) = route_stops(kakao, "transit", [START, east_of(START, 700)], log)
+    assert leg.detail == "도보" and not leg.estimated
+    # 실제 걷는 길로 안내했으므로 '어림값' 안내는 내지 않습니다.
+    assert not log.estimated and not log.problems and log.stopped == stopped
+
+
+def test_transit_without_a_ride_is_walked_when_it_is_near_enough():
+    """카카오가 버스·지하철 길을 찾지 못한 구간: 2km 안쪽이면 걷는 길로, 더 멀면 어림값으로."""
+    kakao, log = FakeKakao(no_transit_under_m=5000), RouteLog()
+    legs = route_stops(kakao, "transit", [START, east_of(START, 1500), east_of(START, 4500)], log)
+    assert [request["kind"] for request in kakao.requests] == ["transit", "walk", "transit"]
+    assert (legs[0].detail, legs[0].estimated) == ("도보", False)
+    assert (legs[1].detail, legs[1].estimated) == ("", True)
+    assert log.estimated and log.problems == {"no_route"} and log.stopped is None
+
+
+def test_short_hop_without_a_walk_asks_for_a_ride_then_estimates():
+    hop = [START, east_of(START, 400)]
+    kakao, log = FakeKakao(errors={"walk": KakaoError("no_route")}), RouteLog()
+    (leg,) = route_stops(kakao, "transit", hop, log)
+    assert [request["kind"] for request in kakao.requests] == ["walk", "transit"]
+    assert leg.detail == "버스, 환승 1회" and not log.estimated
+
+    kakao, log = FakeKakao(route_error=KakaoError("no_route")), RouteLog()
+    (leg,) = route_stops(kakao, "transit", hop, log)
+    assert leg.estimated and log.problems == {"no_route"}
+
+
+def test_transit_without_a_ride_and_without_a_walk_is_estimated():
+    kakao, log = FakeKakao(no_transit_under_m=5000, errors={"walk": KakaoError("no_route")}), RouteLog()
+    (leg,) = route_stops(kakao, "transit", [START, east_of(START, 1500)], log)
+    assert [request["kind"] for request in kakao.requests] == ["transit", "walk"]
+    assert leg.estimated and log.problems == {"no_route"}
+
+
+def test_key_or_quota_problem_on_a_walked_hop_stops_asking():
+    kakao, log = FakeKakao(errors={"walk": KakaoError("quota")}), RouteLog()
+    legs = route_stops(kakao, "transit", [START, east_of(START, 400), east_of(START, 5000)], log)
+    assert kakao.calls == 1 and log.stopped == "quota"
+    assert all(leg.estimated for leg in legs)
+
+
+def test_leg_json_carries_the_fare_range():
+    ride = Leg(1000, 600, [], detail="버스", fare=1550, fare_max=2100)
+    assert (leg_json(ride)["fare"], leg_json(ride)["fare_max"]) == (1550, 2100)
+    assert leg_json(Leg(1000, 600, []))["fare_max"] is None
 
 
 # ── 시간표 ────────────────────────────────────────────────────

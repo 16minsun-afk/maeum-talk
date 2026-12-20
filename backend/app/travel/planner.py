@@ -7,15 +7,15 @@
 2. order_tour        : 고른 장소들을 가까운 곳끼리 이어지게 줄 세웁니다.
 3. split_days        : 그 줄을 날짜 수만큼 나눕니다(가까운 곳끼리 같은 날이 됩니다).
 4. add_breaks        : 날마다 식사·카페 자리를 근처에서 찾아 끼워 넣습니다.
-5. route_stops       : 장소 사이의 길과 걸리는 시간을 카카오에 묻습니다(안 되면 직선거리로 어림).
+5. route_stops       : 장소 사이의 길과 걸리는 시간을 카카오에 묻습니다(안 되는 구간만 직선거리로 어림).
 6. schedule          : 머무는 시간과 이동 시간을 더해 시간표를 만듭니다.
 
 시간표의 모든 시각은 '예상'입니다. 영업시간·휴무일·요금은 카카오가 알려 주지 않으므로 다루지 않습니다.
 """
 
 import math
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from .kakao import MAX_POINTS_PER_ROUTE, KakaoClient, KakaoError, Leg, Place, Point
@@ -80,8 +80,16 @@ _BREAK_RADII = (1500, 5000)
 _DETOUR = 1.35
 _SPEED_KMH = {"car": 30.0, "transit": 18.0, "walk": 4.2}
 _OVERHEAD_S = {"car": 240, "transit": 480, "walk": 0}
-# 대중교통을 골라도 이보다 가까우면 걷는 것으로 어림합니다.
+# 대중교통을 골라도 이보다 가까우면(직선거리) 걸어갑니다.
+# 2026-12-20 실제 카카오 응답: 300m쯤 떨어진 두 곳은 대중교통 길이 '결과 없음'이었고,
+# 600m쯤 떨어진 두 곳은 버스(14분)보다 걷는 길(12분)이 빨랐습니다.
 _WALKABLE_M = 800
+# 가까운데도 걸어서 이 시간을 넘으면(길이 멀리 돌아가는 곳) 버스·지하철도 알아보고 빠른 쪽을 씁니다.
+_WALK_OK_S = 20 * 60
+# 카카오가 버스·지하철 길을 찾지 못한 구간은, 이보다 가까우면(직선거리) 걷는 길로 안내합니다.
+_WALK_INSTEAD_M = 2000
+# 대중교통 계획 안에서 걸어가는 구간에 붙이는 말
+WALK_LABEL = "도보"
 # 사실상 같은 자리
 _SAME_SPOT_M = 30
 # 이 오류가 한 번 나면 같은 계획 안에서는 길찾기를 더 묻지 않습니다(계속 물어도 같은 결과).
@@ -116,8 +124,13 @@ class RouteLog:
     problems: set[str] = field(default_factory=set)
 
     def note(self, code: str) -> None:
+        """길을 찾지 못해 직선거리로 어림한 구간이 생겼다고 적습니다."""
         self.estimated = True
         self.problems.add(code)
+        self.halt(code)
+
+    def halt(self, code: str) -> None:
+        """다시 물어도 같은 결과일 오류(키·한도·연결)면, 이 계획에서는 길찾기를 더 묻지 않습니다."""
         if code in _STOP_ASKING:
             self.stopped = code
 
@@ -302,11 +315,91 @@ def estimate_leg(a: Point, b: Point, mode: str) -> Leg:
 
 def _with_ends(leg: Leg, a: Point, b: Point) -> Leg:
     """선이 비어 있으면 두 장소를 잇는 곧은 선이라도 그릴 수 있게 합니다."""
-    return (
-        leg
-        if len(leg.path) >= 2
-        else Leg(leg.distance_m, leg.duration_s, [a, b], leg.estimated, leg.detail, leg.fare)
-    )
+    return leg if len(leg.path) >= 2 else replace(leg, path=[a, b])
+
+
+Ask = Callable[[Sequence[Point]], list[Leg]]
+
+
+def _one_leg(ask: Ask, mode: str, a: Point, b: Point, log: RouteLog) -> Leg:
+    """두 곳 사이의 길 하나를 묻습니다(자동차·도보). 안 되면 직선거리로 어림하고 `log` 에 적습니다."""
+    if distance_m(a, b) < _SAME_SPOT_M:
+        return Leg(0, 0, [a, b])
+    if log.stopped:
+        return estimate_leg(a, b, mode)
+    try:
+        found = ask([a, b])
+        if len(found) != 1:
+            raise KakaoError("bad_response")
+    except KakaoError as exc:
+        log.note(exc.code)
+        return estimate_leg(a, b, mode)
+    return _with_ends(found[0], a, b)
+
+
+def _route_chunk(ask: Ask, mode: str, chunk: Sequence[Point], log: RouteLog) -> list[Leg]:
+    """한 번에 물을 수 있는 만큼(최대 7곳)의 길을 구합니다(자동차·도보)."""
+    pairs = list(zip(chunk, chunk[1:], strict=False))
+    if len(pairs) == 1:
+        return [_one_leg(ask, mode, *pairs[0], log)]
+    if log.stopped:
+        return [estimate_leg(a, b, mode) for a, b in pairs]
+    try:
+        found = ask(chunk)
+        if len(found) != len(pairs):
+            raise KakaoError("bad_response")
+    except KakaoError as exc:
+        if exc.code == "no_route":
+            # 한 곳이라도 찻길·보행로에서 멀면(산 위 전망대 등) 카카오는 묶음 전체에 '길 없음'이라고 답합니다
+            # (2026-12-20 실제 응답에서 확인). 구간마다 따로 다시 물어, 길을 못 찾는 구간만 어림합니다.
+            return [_one_leg(ask, mode, a, b, log) for a, b in pairs]
+        log.note(exc.code)
+        return [estimate_leg(a, b, mode) for a, b in pairs]
+    return [_with_ends(leg, a, b) for leg, (a, b) in zip(found, pairs, strict=True)]
+
+
+def _transit_leg(client: KakaoClient, a: Point, b: Point, log: RouteLog) -> Leg:
+    """대중교통 한 구간. 가까운 곳은 걷는 길로, 먼 곳은 버스·지하철 길로 안내합니다."""
+    straight = distance_m(a, b)
+    if straight < _SAME_SPOT_M:
+        return Leg(0, 0, [a, b])
+    if log.stopped:
+        return estimate_leg(a, b, "transit")
+
+    def estimate(code: str) -> Leg:
+        log.note(code)
+        return estimate_leg(a, b, "transit")
+
+    def on_foot() -> Leg:
+        found = client.route_walk([a, b])
+        if len(found) != 1:
+            raise KakaoError("bad_response")
+        return replace(_with_ends(found[0], a, b), detail=WALK_LABEL)
+
+    walk: Leg | None = None
+    if straight < _WALKABLE_M:
+        try:
+            walk = on_foot()
+        except KakaoError as exc:
+            if exc.code in _STOP_ASKING:
+                return estimate(exc.code)
+        if walk is not None and walk.duration_s <= _WALK_OK_S:
+            return walk
+    try:
+        ride = _with_ends(client.route_transit(a, b), a, b)
+    except KakaoError as exc:
+        if walk is not None:
+            # 걷는 길은 이미 찾았으므로 그것으로 안내합니다(어림값이 아닙니다).
+            log.halt(exc.code)
+            return walk
+        if exc.code == "no_route" and _WALKABLE_M <= straight < _WALK_INSTEAD_M:
+            # 카카오가 버스·지하철 길을 찾지 못한 구간: 걸을 만한 거리면 걷는 길로 안내합니다.
+            try:
+                return on_foot()
+            except KakaoError as walk_exc:
+                return estimate(walk_exc.code)
+        return estimate(exc.code)
+    return walk if walk is not None and walk.duration_s <= ride.duration_s else ride
 
 
 def route_stops(client: KakaoClient, mode: str, points: Sequence[Point], log: RouteLog) -> list[Leg]:
@@ -314,41 +407,16 @@ def route_stops(client: KakaoClient, mode: str, points: Sequence[Point], log: Ro
 
     카카오로 나가는 것은 좌표뿐입니다. 길찾기가 안 되는 구간은 직선거리로 어림하고 `log` 에 적습니다.
     """
-    legs: list[Leg] = []
     if len(points) < 2:
-        return legs
-
-    def fallback(chunk: Sequence[Point]) -> list[Leg]:
-        return [estimate_leg(a, b, mode) for a, b in zip(chunk, chunk[1:], strict=False)]
-
+        return []
+    legs: list[Leg] = []
     if mode == "transit":
-        for a, b in zip(points, points[1:], strict=False):
-            if distance_m(a, b) < _SAME_SPOT_M:
-                legs.append(Leg(0, 0, [a, b]))
-            elif log.stopped:
-                legs.extend(fallback([a, b]))
-            else:
-                try:
-                    legs.append(_with_ends(client.route_transit(a, b), a, b))
-                except KakaoError as exc:
-                    log.note(exc.code)
-                    legs.extend(fallback([a, b]))
-        return legs
-
-    ask = client.route_car if mode == "car" else client.route_walk
-    step = MAX_POINTS_PER_ROUTE - 1
-    for at in range(0, len(points) - 1, step):
-        chunk = list(points[at : at + step + 1])
-        if log.stopped:
-            legs.extend(fallback(chunk))
-            continue
-        try:
-            found = ask(chunk)
-        except KakaoError as exc:
-            log.note(exc.code)
-            legs.extend(fallback(chunk))
-        else:
-            legs.extend(_with_ends(leg, a, b) for leg, a, b in zip(found, chunk, chunk[1:], strict=False))
+        legs = [_transit_leg(client, a, b, log) for a, b in zip(points, points[1:], strict=False)]
+    else:
+        ask = client.route_car if mode == "car" else client.route_walk
+        step = MAX_POINTS_PER_ROUTE - 1
+        for at in range(0, len(points) - 1, step):
+            legs.extend(_route_chunk(ask, mode, list(points[at : at + step + 1]), log))
     if any(leg.estimated for leg in legs):
         log.estimated = True
     return legs
@@ -410,6 +478,7 @@ def leg_json(leg: Leg) -> dict:
         "estimated": leg.estimated,
         "detail": leg.detail,
         "fare": leg.fare,
+        "fare_max": leg.fare_max,
         "path": [[round(x, 6), round(y, 6)] for x, y in leg.path],
     }
 

@@ -436,15 +436,77 @@ describe('지도 칸 스크립트: 크기', () => {
     expect(map.calls.slice(before).map(([name]) => name)).toEqual(['relayout', 'setBounds'])
   })
 
-  it('보이는 채로 크기만 바뀔 때는 사용자가 보던 자리를 건드리지 않는다', () => {
-    const { say, map, handlers } = ready()
-    say({ type: 'maeum-map:show', view: VIEW })
+  // 코스를 그리고 칸이 보이는 상태(600x380)까지 진행합니다.
+  function shown() {
+    const frame = ready()
+    frame.say({ type: 'maeum-map:show', view: VIEW })
     resizeTo(600, 380)
-    handlers.resize()
-    const before = map.calls.length
+    frame.handlers.resize()
+    const touch = (type, target = document.getElementById('map')) =>
+      target.dispatchEvent(new Event(type, { bubbles: true }))
+    // 창 크기를 바꾼 뒤에 지도에 무엇을 시켰는지 돌려줍니다.
+    const afterResize = (width, height) => {
+      const before = frame.map.calls.length
+      resizeTo(width, height)
+      frame.handlers.resize()
+      return frame.map.calls.slice(before).map(([name]) => name)
+    }
+    return { ...frame, touch, afterResize }
+  }
 
-    resizeTo(500, 380)
-    handlers.resize()
-    expect(map.calls).toHaveLength(before)
+  it('창 크기가 바뀌면 코스가 다시 한눈에 들어오게 맞춘다', () => {
+    // 실제 카카오 지도는 크기만 스스로 맞추고 보이는 자리는 왼쪽 위에 붙여 두어서, 코스가 칸 밖으로 밀립니다.
+    const { afterResize } = shown()
+    expect(afterResize(300, 300)).toEqual(['relayout', 'setBounds'])
+    expect(afterResize(763, 380)).toEqual(['relayout', 'setBounds'])
+  })
+
+  it('크기가 그대로면 아무것도 하지 않는다', () => {
+    const { afterResize } = shown()
+    expect(afterResize(600, 380)).toEqual([])
+  })
+
+  it.each([
+    ['지도를 끌거나 누른 뒤', 'pointerdown'],
+    ['휠로 확대·축소한 뒤', 'wheel'],
+  ])('%s에는 창 크기가 바뀌어도 보던 자리를 건드리지 않는다', (_label, type) => {
+    const { touch, afterResize } = shown()
+    touch(type)
+    expect(afterResize(300, 300)).toEqual([])
+  })
+
+  it('지도 안쪽 요소에서 일어난 조작도 알아챈다', () => {
+    const { touch, afterResize } = shown()
+    const tile = document.getElementById('map').appendChild(document.createElement('div'))
+    touch('pointerdown', tile)
+    expect(afterResize(300, 300)).toEqual([])
+  })
+
+  it('번호 동그라미를 누른 것은 지도를 움직인 것으로 치지 않는다', () => {
+    const { touch, afterResize } = shown()
+    const pin = document.getElementById('map').appendChild(document.createElement('button'))
+    pin.className = 'pin'
+    touch('pointerdown', pin)
+    expect(afterResize(300, 300)).toEqual(['relayout', 'setBounds'])
+  })
+
+  it('목록에서 장소를 골라 보던 중에는 창 크기가 바뀌어도 그 자리를 그대로 둔다', () => {
+    const { say, afterResize } = shown()
+    say({ type: 'maeum-map:focus', day: 0, stop: 1 })
+    expect(afterResize(300, 300)).toEqual([])
+  })
+
+  it('코스를 새로 그리면 다시 크기에 맞추기 시작한다', () => {
+    const { say, touch, afterResize } = shown()
+    touch('pointerdown')
+    say({ type: 'maeum-map:show', view: { ...VIEW, active: 1 } })
+    expect(afterResize(300, 300)).toEqual(['relayout', 'setBounds'])
+  })
+
+  it('지도를 움직였더라도, 다른 탭을 보다 돌아오면 다시 맞춘다', () => {
+    const { touch, afterResize } = shown()
+    touch('wheel')
+    expect(afterResize(0, 0)).toEqual([])
+    expect(afterResize(600, 380)).toEqual(['relayout', 'setBounds'])
   })
 })

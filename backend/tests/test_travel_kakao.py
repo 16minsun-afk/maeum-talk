@@ -278,6 +278,56 @@ def test_transit_without_routes_is_no_route():
         assert caught.value.code == "no_route"
 
 
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [(102, "시작 지점 주변의 도로를 탐색할 수 없음"), (103, "도착 지점 주변의 도로를 탐색할 수 없음")],
+)
+def test_car_route_from_a_place_far_from_any_road_is_no_route(code, message):
+    """실제 카카오 응답(2026-12-20): 산 위 전망대에서 출발·도착하는 길을 물었을 때"""
+    client, _ = client_with({"trans_id": "0", "routes": [{"result_code": code, "result_msg": message}]})
+    with pytest.raises(KakaoError) as caught:
+        client.route_car([A, B, C])
+    assert caught.value.code == "no_route"
+
+
+def test_walk_between_the_same_point_is_a_leg_without_travel():
+    """실제 카카오 응답(2026-12-20): 같은 자리 두 곳의 걷는 길은 status 가 SAME_POINT 입니다."""
+    same = {"status": "SAME_POINT", "route": {"properties": {"totalDistance": 0, "totalTime": 0}}}
+    client, _ = client_with(same)
+    (leg,) = client.route_walk([A, A])
+    assert (leg.distance_m, leg.duration_s, leg.estimated) == (0, 0, False)
+
+    # 여러 구간을 한꺼번에 물었을 때는 어느 구간이 같은 자리인지 알 수 없으므로 '길 없음'으로 둡니다.
+    client, _ = client_with(same)
+    with pytest.raises(KakaoError) as caught:
+        client.route_walk([A, A, B])
+    assert caught.value.code == "no_route"
+
+
+@pytest.mark.parametrize(
+    ("fare", "expected"),
+    [
+        ({"value": 2100}, (2100, None)),
+        ({"min": 1550, "max": 2100}, (1550, 2100)),
+        ({"min": 1500, "max": 1500}, (1500, None)),
+        ({"max": 2100}, (2100, None)),
+        ({"value": 1600, "min": 1600, "max": 1800}, (1600, None)),
+        ({}, (None, None)),
+        ("무료", (None, None)),
+        (None, (None, None)),
+    ],
+)
+def test_transit_fare_is_one_value_or_a_range(fare, expected):
+    """실제 카카오 응답(2026-12-20)에서 본 모양: {"value": 2100}, {"min": 1550, "max": 2100}, 요금 없음"""
+    props = {"type": "BUS", "totalDistance": 1396, "totalTime": 868, "transfers": 0}
+    if fare is not None:
+        props["fare"] = fare
+    client, _ = client_with({"status": "OK", "routes": [{"properties": props, "steps": []}]})
+    leg = client.route_transit(A, B)
+    assert (leg.fare, leg.fare_max) == expected
+    assert leg.detail == "버스"
+
+
 def test_route_refuses_more_points_than_kakao_accepts():
     client, opener = client_with({})
     with pytest.raises(ValueError):
@@ -321,6 +371,51 @@ def test_errors_become_a_short_code(error, code):
     with pytest.raises(KakaoError) as caught:
         client.search_keyword("SECRET-QUERY")
     assert caught.value.code == code
+
+
+class FlakyOpener(FakeOpener):
+    """처음 몇 번은 연결 오류를 내고, 그 뒤에는 응답을 돌려줍니다."""
+
+    def __init__(self, body, failures: int) -> None:
+        super().__init__(body)
+        self._failures = failures
+
+    def __call__(self, request, timeout=None):
+        self.requests.append(request)
+        self.timeout = timeout
+        if len(self.requests) <= self._failures:
+            raise urllib.error.URLError("connection reset")
+        return FakeResponse(self._body)
+
+
+def test_a_dropped_connection_is_tried_once_more():
+    opener = FlakyOpener({"documents": [PLACE_DOC], "meta": {}}, failures=1)
+    client = HttpKakaoClient(REST_KEY, timeout=3.0, opener=opener)
+    result = client.search_keyword("부산 관광명소")
+
+    assert [place.name for place in result.places] == ["연습해수욕장"]
+    assert client.calls == 2, "다시 보낸 요청도 요청 수에 셉니다"
+    first, second = opener.requests
+    assert first.full_url == second.full_url
+    assert second.get_header("Authorization") == f"KakaoAK {REST_KEY}"
+
+
+def test_a_connection_that_stays_down_is_given_up_after_two_tries():
+    opener = FlakyOpener({}, failures=9)
+    client = HttpKakaoClient(REST_KEY, timeout=3.0, opener=opener)
+    with pytest.raises(KakaoError) as caught:
+        client.search_keyword("부산 관광명소")
+    assert caught.value.code == "network"
+    assert len(opener.requests) == 2 and client.calls == 2
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 429, 500])
+def test_an_answer_from_kakao_is_not_asked_again(status):
+    """카카오가 거절이나 오류로 '답한' 요청은 다시 보내지 않습니다(같은 답에 한도만 더 씁니다)."""
+    client, opener = client_with(error=http_error(status))
+    with pytest.raises(KakaoError):
+        client.search_keyword("부산 관광명소")
+    assert len(opener.requests) == 1 and client.calls == 1
 
 
 def test_error_never_carries_the_key_the_query_or_the_address():

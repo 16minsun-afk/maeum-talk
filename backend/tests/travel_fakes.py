@@ -89,13 +89,23 @@ class FakeKakao:
         break_error: KakaoError | None = None,
         route_error: KakaoError | None = None,
         breaks: bool = True,
+        errors: dict[str, KakaoError] | None = None,
+        off_road: Sequence[Point] = (),
+        no_transit_under_m: float = 0.0,
+        walk_detour: float = 1.2,
     ) -> None:
         """
         places      : 명소 검색이 돌려줄 장소들(비우면 ATTRACTIONS)
         by_keyword  : 검색어의 마지막 낱말별로 다른 결과를 주고 싶을 때
         search_error: 명소 검색에서 낼 오류 / break_error: 식사·카페 검색에서 낼 오류
-        route_error : 길찾기에서 낼 오류
+        route_error : 길찾기에서 낼 오류(자동차·도보·대중교통 모두)
         breaks      : False면 식사·카페 자리를 하나도 돌려주지 않습니다.
+
+        아래는 실제 카카오에서 본 동작을 흉내 낼 때 씁니다.
+        errors      : 길찾기 종류("car"·"walk"·"transit")별로 낼 오류
+        off_road    : 찻길·보행로에서 먼 곳들. 자동차·도보 요청에 하나라도 들어 있으면 '길 없음'
+        no_transit_under_m : 두 곳이 이보다 가까우면 대중교통은 '길 없음'
+        walk_detour : 걷는 길이 직선거리의 몇 배인지(크게 주면 멀리 돌아가는 길)
         """
         self._places = list(ATTRACTIONS if places is None else places)
         self._by_keyword = dict(by_keyword or {})
@@ -104,6 +114,10 @@ class FakeKakao:
         self._break_error = break_error
         self._route_error = route_error
         self._breaks = breaks
+        self._errors = dict(errors or {})
+        self._off_road = set(off_road)
+        self._no_transit_under_m = no_transit_under_m
+        self._walk_detour = walk_detour
         self._made = 0
         self.calls = 0
         self.requests: list[dict] = []
@@ -154,12 +168,18 @@ class FakeKakao:
         keyword = query.split()[-1]
         return SearchResult(places=list(self._by_keyword.get(keyword, self._places)), region=self._region)
 
-    def _legs(self, points: Sequence[Point], speed: float, **extra) -> list[Leg]:
-        if self._route_error is not None:
-            raise self._route_error
+    def _legs(
+        self, kind: str, points: Sequence[Point], speed: float, detour: float = 1.2, **extra
+    ) -> list[Leg]:
+        self._note(kind, points=list(points))
+        error = self._route_error or self._errors.get(kind)
+        if error is not None:
+            raise error
+        if kind != "transit" and any(point in self._off_road for point in points):
+            raise KakaoError("no_route")
         legs = []
         for a, b in zip(points, points[1:], strict=False):
-            meters = round(distance_m(a, b) * 1.2)
+            meters = round(distance_m(a, b) * detour)
             middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.001)
             legs.append(
                 Leg(distance_m=meters, duration_s=round(meters / speed), path=[a, middle, b], **extra)
@@ -167,16 +187,16 @@ class FakeKakao:
         return legs
 
     def route_car(self, points):
-        self._note("car", points=list(points))
-        return self._legs(points, speed=10.0)
+        return self._legs("car", points, speed=10.0)
 
     def route_walk(self, points):
-        self._note("walk", points=list(points))
-        return self._legs(points, speed=1.2)
+        return self._legs("walk", points, speed=1.2, detour=self._walk_detour)
 
     def route_transit(self, start, end):
-        self._note("transit", points=[start, end])
-        return self._legs([start, end], speed=5.0, detail="버스, 환승 1회", fare=1550)[0]
+        if distance_m(start, end) < self._no_transit_under_m:
+            self._note("transit", points=[start, end])
+            raise self._route_error or self._errors.get("transit") or KakaoError("no_route")
+        return self._legs("transit", [start, end], speed=5.0, detail="버스, 환승 1회", fare=1550)[0]
 
 
 class StubKakaoServer:

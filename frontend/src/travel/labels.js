@@ -66,6 +66,14 @@ export function distanceLabel(meters) {
   return meters >= 1000 ? `${(meters / 1000).toFixed(1)}km` : `${Math.round(meters)}m`
 }
 
+// 대중교통 요금. 타는 버스에 따라 요금이 다르면 카카오가 범위(가장 싼 값~가장 비싼 값)로 알려 줍니다.
+export function fareLabel(leg) {
+  if (!leg.fare) return ''
+  const won = (value) => value.toLocaleString('ko-KR')
+  const range = leg.fare_max > leg.fare ? `${won(leg.fare)}~${won(leg.fare_max)}` : won(leg.fare)
+  return `요금 ${range}원(카카오 기준)`
+}
+
 // 카카오 분류("여행 > 관광,명소 > 해수욕장")에서 마지막 말만 보여 줍니다.
 export function categoryLabel(category) {
   const parts = String(category ?? '')
