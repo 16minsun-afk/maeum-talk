@@ -1,6 +1,7 @@
 // 백엔드(FastAPI)와 이야기하는 부분
 //
 // 모든 요청은 같은 주소의 `/api/...` 로만 보냅니다. 다른 서버로는 아무것도 보내지 않습니다.
+// (여행 계획에서 카카오에 묻는 일은 브라우저가 아니라 백엔드가 합니다.)
 
 import { readNdjsonStream } from './ndjson.js'
 
@@ -80,4 +81,43 @@ export async function streamChat({ message, history, image, signal, onEvent }) {
   if (!response.ok) throw await errorFrom(response)
   if (!response.body) throw new ApiError(500, STATUS_MESSAGES[500])
   await readNdjsonStream(response.body, onEvent)
+}
+
+function postJson(path, body, signal) {
+  // 사용자가 적은 글은 주소가 아니라 본문에 담아 보냅니다(주소는 서버 접속 기록에 남기 때문입니다).
+  return fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+}
+
+// ── 여행 계획 ────────────────────────────────────────────
+
+// 여행 기능이 켜져 있는지와 화면에 보여 줄 선택지(관심사·속도·이동 수단)를 받아 옵니다.
+export function getTravelConfig(signal) {
+  return getJson('/api/travel/config', signal)
+}
+
+// 여행 계획을 부탁하고, 서버가 흘려보내는 이벤트를 하나씩 onEvent 로 넘깁니다.
+//   request : { region, start_date, days, themes, pace, mode, note, start_time }
+export async function streamTravelPlan({ request, signal, onEvent }) {
+  const response = await postJson('/api/travel/plan', request, signal)
+  if (!response.ok) throw await errorFrom(response)
+  if (!response.body) throw new ApiError(500, STATUS_MESSAGES[500])
+  await readNdjsonStream(response.body, onEvent)
+}
+
+// 하루 코스를 고친 뒤 길과 시간표를 다시 계산해 달라고 합니다.
+// 보내는 것은 좌표와 머무는 시간뿐입니다(장소 이름은 보내지 않습니다).
+export async function recomputeTravelDay({ mode, startTime, stops, signal }) {
+  const body = {
+    mode,
+    start_time: startTime,
+    stops: stops.map((stop) => ({ x: stop.x, y: stop.y, stay_minutes: stop.stay_minutes })),
+  }
+  const response = await postJson('/api/travel/day', body, signal)
+  if (!response.ok) throw await errorFrom(response)
+  return response.json()
 }

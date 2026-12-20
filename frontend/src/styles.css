@@ -79,6 +79,11 @@ a {
   white-space: nowrap;
 }
 
+/* hidden 속성을 붙인 것은 어떤 경우에도 보이지 않게 합니다(탭을 옮길 때 씁니다). */
+[hidden] {
+  display: none !important;
+}
+
 /* ── 전체 틀 ─────────────────────────────────────── */
 .app {
   display: flex;
@@ -731,6 +736,545 @@ a {
   }
 }
 
+/* ── 화면 고르기(마음 대화 / 여행 계획) ─────────────── */
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.tabs__tab {
+  min-height: 34px;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tabs__tab:hover {
+  color: var(--ink);
+}
+
+.tabs__tab[aria-current='page'] {
+  background: var(--brand);
+  color: #fff;
+  font-weight: 700;
+}
+
+/* ── 여행 계획: 안내와 입력 칸 ─────────────────────── */
+.travel {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 12px;
+}
+
+.tcard,
+.plan {
+  padding: 20px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.tcard__title,
+.plan__title {
+  font-size: 1.2rem;
+  letter-spacing: -0.02em;
+}
+
+.tcard__lead {
+  margin-top: 6px;
+  color: var(--ink-soft);
+  font-size: 0.93rem;
+}
+
+.tcard__steps {
+  margin: 12px 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 6px;
+  font-size: 0.93rem;
+}
+
+.tcard__addresses {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.tcard code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg);
+  font-size: 0.88em;
+}
+
+.tcard > .button {
+  margin-top: 12px;
+}
+
+.tcard__privacy {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.tcard__privacy summary {
+  cursor: pointer;
+  color: var(--brand-dark);
+  font-weight: 700;
+}
+
+.tcard__privacy p {
+  margin-top: 8px;
+}
+
+.tcard__privacy ul {
+  margin-top: 4px;
+  padding-left: 18px;
+  list-style: disc;
+  display: grid;
+  gap: 2px;
+}
+
+.tform {
+  margin-top: 14px;
+  display: grid;
+  gap: 14px;
+}
+
+.tform__row {
+  display: flex;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.tform__field {
+  flex: 1 1 150px;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.tform__field--wide {
+  flex-basis: 100%;
+}
+
+.tform__group {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tform__label {
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.tform__input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+.tform__input:focus {
+  border-color: var(--brand);
+}
+
+.tform__input--note {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.tform__hint,
+.plan__hint,
+.plan__maphelp {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.tform__choices {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 고르는 단추: 실제 체크 칸은 보이지 않게 겹쳐 두고, 글자 부분을 단추처럼 그립니다. */
+.choice {
+  position: relative;
+  display: inline-flex;
+}
+
+.choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choice span {
+  padding: 6px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 0.9rem;
+}
+
+.choice small {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.choice input:checked + span {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+
+.choice input:checked + span small {
+  color: #e3efeb;
+}
+
+.choice input:focus-visible + span {
+  outline: 3px solid #1d6fd1;
+  outline-offset: 2px;
+}
+
+.tform__problem {
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: #fdecea;
+  color: var(--error);
+  font-size: 0.9rem;
+}
+
+.tcard > .tform__problem,
+.travel__status {
+  margin: 14px 0 0;
+}
+
+.tform__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.travel__crisis {
+  display: grid;
+  gap: 10px;
+}
+
+.travel__crisis .notice {
+  margin: 0;
+}
+
+.travel__privacy {
+  text-align: center;
+  font-size: 0.76rem;
+  color: var(--ink-soft);
+}
+
+/* ── 여행 계획: 만들어진 계획 ──────────────────────── */
+.plan {
+  display: grid;
+  gap: 14px;
+}
+
+.plan__summary {
+  margin-top: 2px;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.plan__overview {
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--brand-soft);
+}
+
+.plan__tag {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--brand-dark);
+}
+
+.plan__text {
+  margin-top: 4px;
+  font-size: 0.95rem;
+  white-space: pre-wrap;
+}
+
+.plan__notes {
+  padding: 10px 14px 10px 30px;
+  list-style: disc;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: 0.86rem;
+  display: grid;
+  gap: 4px;
+}
+
+.plan__busy {
+  font-size: 0.88rem;
+  color: var(--brand-dark);
+}
+
+.plan__dayactions {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.plan__linkbutton {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+/* 지도 칸: 카카오 지도는 이 안의 따로 떨어진 문서(travel-map.html)에서만 돕니다. */
+.map {
+  position: relative;
+  height: 380px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.map__frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.map__problem {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  text-align: center;
+  background: var(--bg);
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+/* 지도를 보여 줄 수 없을 때: 빈 지도 자리 대신 안내 글만 보입니다. */
+.map--off {
+  height: auto;
+}
+
+.map--off .map__problem {
+  position: static;
+}
+
+.days {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.days__tab {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-bottom: 3px solid var(--day-color, var(--brand));
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.days__tab small {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.days__tab--on {
+  border-color: var(--day-color, var(--brand));
+  background: var(--day-color, var(--brand));
+  color: #fff;
+  font-weight: 700;
+}
+
+.days__tab--on small {
+  color: #fff;
+  opacity: 0.85;
+}
+
+.stops {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.stop__main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.stop--picked .stop__main {
+  border-color: #1d6fd1;
+  box-shadow: 0 0 0 2px rgba(29, 111, 209, 0.25);
+}
+
+.stop__number {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stop__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.stop__time {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--brand-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.stop__stay {
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.stop__name {
+  font-size: 1rem;
+}
+
+.stop__meta {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.stop__actions {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+
+.tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  font-size: 0.74rem;
+  font-weight: 700;
+  vertical-align: 2px;
+}
+
+.tag--warn {
+  margin: 0;
+  border: 1px solid var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  vertical-align: 0;
+}
+
+.leg {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  padding: 4px 10px 4px 18px;
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+}
+
+.leg__arrow {
+  width: 16px;
+  text-align: center;
+}
+
+.leg__link {
+  font-size: 0.8rem;
+}
+
+.extras,
+.calendar {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.extras__title {
+  font-size: 1rem;
+}
+
+.extras__list {
+  width: 100%;
+  display: grid;
+  gap: 6px;
+}
+
+.extras__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.extras__name small {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dots span,
   .status__dot {
@@ -847,6 +1391,43 @@ a {
 
   .crisis__item,
   .panel__item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* 여행 계획: 좁은 화면 */
+@media (max-width: 560px) {
+  /* 화면 고르기를 머리말 아래 한 줄로 내립니다. */
+  .tabs {
+    order: 3;
+    width: 100%;
+  }
+
+  .tabs__tab {
+    flex: 1;
+  }
+
+  .tcard,
+  .plan {
+    padding: 14px;
+    border-radius: 16px;
+  }
+
+  .map {
+    height: 300px;
+  }
+
+  .stop__main {
+    flex-wrap: wrap;
+  }
+
+  .stop__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .extras__item {
     flex-direction: column;
     align-items: stretch;
   }

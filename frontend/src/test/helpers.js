@@ -114,9 +114,14 @@ export function doneEvent(reply, meta = {}) {
 //   chat: 채팅 요청(/api/chat, /api/chat/image)에 응답할 함수 (url, init) => Response | Promise<Response>
 //   health: /api/health 가 돌려줄 값(함수면 호출해서 씀). 'offline' 이면 연결 실패를 흉내 냅니다.
 // 돌려주는 mock.calls 로 화면이 무엇을 보냈는지 확인할 수 있습니다.
-export function installFetch({ chat, health = READY_HEALTH } = {}) {
+//   travel: 여행 요청(/api/travel/...)에 응답할 함수. 없으면 여행 요청이 나갔을 때 테스트가 실패합니다.
+export function installFetch({ chat, health = READY_HEALTH, travel } = {}) {
   const mock = vi.fn(async (url, init = {}) => {
     const path = String(url)
+    if (path.startsWith('/api/travel')) {
+      if (!travel) throw new Error('이 테스트에서는 여행 요청이 나가면 안 됩니다: ' + path)
+      return travel(path, init)
+    }
     if (path.startsWith('/api/health')) {
       const value = typeof health === 'function' ? health() : health
       if (value === 'offline') throw new TypeError('Failed to fetch')
@@ -135,6 +140,11 @@ export function installFetch({ chat, health = READY_HEALTH } = {}) {
 // 화면이 보낸 채팅 요청만 골라냅니다.
 export function chatCalls(mock) {
   return mock.mock.calls.filter(([url]) => String(url).startsWith('/api/chat'))
+}
+
+// 화면이 보낸 여행 요청만 골라냅니다(path: '/api/travel/plan' 등).
+export function travelCalls(mock, path = '/api/travel') {
+  return mock.mock.calls.filter(([url]) => String(url).startsWith(path))
 }
 
 export function pngFile(name = 'drawing.png', size = 1200) {
