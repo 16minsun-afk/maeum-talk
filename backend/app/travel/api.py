@@ -47,6 +47,8 @@ def config(request: Request) -> dict:
     enabled = request.app.state.kakao is not None
     return {
         "enabled": enabled,
+        # 꺼져 있을 때, 키를 넣으려다 생긴 실수가 보이면 그 종류를 알려 줍니다(없으면 null). 키 값은 담지 않습니다.
+        "problem": None if enabled else getattr(request.app.state, "travel_problem", None),
         "js_key": settings.kakao_js_key_value if enabled else None,
         "themes": [{"id": theme.id, "label": theme.label} for theme in THEMES],
         "default_theme": DEFAULT_THEME,

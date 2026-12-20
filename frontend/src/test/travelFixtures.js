@@ -29,7 +29,7 @@ export const TRAVEL_CONFIG = {
   limits: { max_days: 5, max_note_chars: 300, max_region_chars: 20, max_stops_per_day: 8 },
 }
 
-export const TRAVEL_OFF = { ...TRAVEL_CONFIG, enabled: false, js_key: null }
+export const TRAVEL_OFF = { ...TRAVEL_CONFIG, enabled: false, js_key: null, problem: null }
 
 function place(id, name, x, y, category = '여행 > 관광,명소') {
   return {

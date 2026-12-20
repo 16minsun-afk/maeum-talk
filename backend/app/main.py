@@ -10,6 +10,7 @@ import logging
 import sys
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
@@ -26,6 +27,8 @@ from .middleware import LocalOnlyMiddleware, SecurityHeadersMiddleware
 from .runtime import ModelRuntime
 from .travel import api as travel_api
 from .travel.kakao import HttpKakaoClient, KakaoClient
+from .travel.setup_check import MESSAGES as SETUP_MESSAGES
+from .travel.setup_check import setup_problem
 
 # 이미지 말고도 지난 대화 글이 함께 오므로, 요청 전체 크기는 이만큼 더 받습니다.
 _EXTRA_BODY_BYTES = 2 * 1024 * 1024
@@ -59,18 +62,19 @@ def _keep_uploads_in_memory(settings: Settings) -> None:
     )
 
 
-def _kakao_client(settings: Settings, kakao: KakaoClient | None) -> KakaoClient | None:
+def _kakao_client(settings: Settings, kakao: KakaoClient | None, problem: str | None) -> KakaoClient | None:
     """여행 기능에 쓸 카카오 클라이언트. 키 2개가 모두 있을 때만 만듭니다(없으면 None = 여행 기능 꺼짐).
 
     키가 없으면 카카오와 통신하는 물건 자체를 만들지 않으므로, 이 프로그램은 인터넷으로 아무것도 보내지 않습니다.
+    problem: 키를 넣으려다 생긴 실수의 종류(travel/setup_check.py). 서버 창에 까닭을 적는 데 씁니다.
     """
     logger = logging.getLogger("maeum")
     if not settings.travel_enabled:
-        if settings.kakao_js_key is not None or settings.kakao_rest_api_key is not None:
-            # 키 값은 적지 않습니다. 어느 쪽이 문제인지만 알립니다.
+        if problem is not None:
+            # 키 값은 적지 않습니다. 까닭과, 어느 쪽이 문제인지만 알립니다.
             logger.warning(
-                "여행 기능을 켜지 않았습니다. 카카오 키 2개가 모두 필요합니다"
-                "(JavaScript 키: %s, REST API 키: %s).",
+                "여행 기능을 켜지 않았습니다. %s (JavaScript 키: %s, REST API 키: %s)",
+                SETUP_MESSAGES[problem],
                 "있음" if settings.kakao_js_key_value else "없거나 모양이 다름",
                 "있음" if settings.kakao_rest_api_key_value else "없거나 모양이 다름",
             )
@@ -84,14 +88,23 @@ def _kakao_client(settings: Settings, kakao: KakaoClient | None) -> KakaoClient 
 
 
 def create_app(
-    settings: Settings | None = None, engine: ChatEngine | None = None, kakao: KakaoClient | None = None
+    settings: Settings | None = None,
+    engine: ChatEngine | None = None,
+    kakao: KakaoClient | None = None,
+    env_file: Path | None = None,
 ) -> FastAPI:
-    """앱을 만듭니다. 테스트에서는 `engine` 에 연습용 엔진을, `kakao` 에 가짜 카카오를 넣어 씁니다."""
-    settings = settings or Settings()
+    """앱을 만듭니다. 테스트에서는 `engine` 에 연습용 엔진을, `kakao` 에 가짜 카카오를 넣어 씁니다.
+
+    env_file: 여행 기능이 꺼져 있을 때 까닭을 찾아볼 설정 파일. 설정을 직접 넘기지 않으면 backend/.env 입니다.
+    """
+    if settings is None:
+        settings = Settings()
+        env_file = env_file or Settings.model_config.get("env_file")
     _configure_logging()
     _keep_uploads_in_memory(settings)
     runtime = ModelRuntime(engine if engine is not None else build_engine(settings))
-    kakao = _kakao_client(settings, kakao)
+    travel_problem = setup_problem(settings, env_file)
+    kakao = _kakao_client(settings, kakao, travel_problem)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -119,6 +132,8 @@ def create_app(
     app.state.runtime = runtime
     # None 이면 여행 기능이 꺼져 있다는 뜻입니다.
     app.state.kakao = kakao
+    # 키를 넣으려다 생긴 실수의 종류(없으면 None). 화면이 까닭을 알려 주는 데 씁니다.
+    app.state.travel_problem = travel_problem
     # 여행 계획은 한 번에 하나만 만듭니다.
     app.state.travel_lock = threading.Lock()
 

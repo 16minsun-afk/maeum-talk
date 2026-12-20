@@ -183,6 +183,33 @@ describe('화면 고르기', () => {
 })
 
 describe('카카오 키가 없을 때', () => {
+  it.each([
+    ['commented', '맨 앞에 # 이 남아 있어요'],
+    ['bad_shape', '키의 모양이 올바르지 않아요'],
+    ['missing_one', '키가 하나만 들어 있어요'],
+  ])('키를 넣으려다 생긴 실수(%s)를 서버가 알려 주면 까닭을 먼저 보여 준다', async (problem, text) => {
+    installFetch({ travel: travelServer({ config: { ...TRAVEL_OFF, problem } }) })
+    const user = userEvent.setup()
+    render(<App />)
+    await openTravel(user)
+
+    await screen.findByRole('heading', { name: '여행 계획 기능이 꺼져 있어요' })
+    expect(travel().getByRole('alert')).toHaveTextContent(text)
+    expect(document.querySelector('iframe')).toBeNull()
+  })
+
+  it('실수가 없거나 모르는 종류면 까닭 칸을 만들지 않는다', async () => {
+    for (const problem of [null, undefined, 'something_new', 'constructor']) {
+      installFetch({ travel: travelServer({ config: { ...TRAVEL_OFF, problem } }) })
+      const user = userEvent.setup()
+      const { unmount } = render(<App />)
+      await openTravel(user)
+      await screen.findByRole('heading', { name: '여행 계획 기능이 꺼져 있어요' })
+      expect(travel().queryByRole('alert')).toBeNull()
+      unmount()
+    }
+  })
+
   it('꺼져 있다는 안내와 켜는 방법을 보여 주고, 카카오로는 아무것도 보내지 않는다고 알린다', async () => {
     const fetchMock = installFetch({ travel: travelServer({ config: TRAVEL_OFF }) })
     const user = userEvent.setup()

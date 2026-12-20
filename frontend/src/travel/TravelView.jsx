@@ -7,13 +7,39 @@ import { mapFrameOrigin } from './mapView.js'
 import PlanView from './PlanView.jsx'
 import TravelForm from './TravelForm.jsx'
 
+// 키를 넣으려다 자주 하는 실수. 서버가 찾아서 종류만 알려 줍니다(키 값은 오지 않습니다).
+const SETUP_PROBLEMS = {
+  commented: (
+    <>
+      <code>.env</code> 파일에 키가 적혀 있지만, 그 줄 맨 앞에 <code>#</code> 이 남아 있어요.{' '}
+      <code>#</code> 로 시작하는 줄은 메모로 취급되어 읽지 않습니다. 두 줄 맨 앞의 <code>#</code> 과 띄어쓰기를 지우고
+      저장한 뒤, 마음톡을 껐다가 다시 켜 주세요.
+    </>
+  ),
+  bad_shape: (
+    <>
+      넣은 키의 모양이 올바르지 않아요. <code>=</code> 뒤에 띄어쓰기나 따옴표 없이 키만 붙여 넣었는지 확인하고, 저장한 뒤
+      마음톡을 껐다가 다시 켜 주세요.
+    </>
+  ),
+  missing_one: (
+    <>키가 하나만 들어 있어요. JavaScript 키와 REST API 키가 모두 있어야 켜집니다.</>
+  ),
+}
+
 // 카카오 키가 없어서 여행 기능이 꺼져 있을 때의 안내
-function TravelOff({ onRetry }) {
+function TravelOff({ problem, onRetry }) {
   // 카카오에 등록할 주소: 이 화면의 주소와, 지도를 따로 여는 주소
   const addresses = [window.location.origin, mapFrameOrigin()].filter(Boolean)
+  const hint = Object.hasOwn(SETUP_PROBLEMS, problem) ? SETUP_PROBLEMS[problem] : null
   return (
     <section className="tcard" aria-label="여행 기능 안내">
       <h2 className="tcard__title">여행 계획 기능이 꺼져 있어요</h2>
+      {hint && (
+        <p className="tform__problem" role="alert">
+          {hint}
+        </p>
+      )}
       <p className="tcard__lead">
         이 기능은 카카오맵에서 실제 장소와 길을 찾아 여행 계획을 만들어요. 쓰려면 카카오에서 무료로 받는 키 2개가
         필요해요.
@@ -33,7 +59,7 @@ function TravelOff({ onRetry }) {
         </li>
         <li>
           <code>backend</code> 폴더의 <code>.env</code> 파일에 <code>MAEUM_KAKAO_JS_KEY</code>와{' '}
-          <code>MAEUM_KAKAO_REST_API_KEY</code>를 넣습니다.
+          <code>MAEUM_KAKAO_REST_API_KEY</code>를 넣습니다. 이때 두 줄 맨 앞의 <code>#</code> 을 지워야 합니다.
         </li>
         <li>마음톡을 껐다가 다시 켭니다.</li>
       </ol>
@@ -118,7 +144,7 @@ export default function TravelView() {
       </section>
     )
   }
-  if (!config.data.enabled) return <TravelOff onRetry={reloadConfig} />
+  if (!config.data.enabled) return <TravelOff problem={config.data.problem} onRetry={reloadConfig} />
 
   const working = run.phase === 'working'
   return (
