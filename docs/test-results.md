@@ -11,23 +11,26 @@
 
 | 항목 | 결과 |
 | --- | --- |
-| 백엔드 테스트 (`pytest`, 연습용 엔진) | **332개 통과**, 28개 건너뜀(실제 모델이 필요한 테스트) |
+| 백엔드 테스트 (`pytest`, 연습용 엔진) | **565개 통과**, 28개 건너뜀(실제 모델이 필요한 테스트). 통과한 것 가운데 233개가 여행 계획 테스트(가짜 카카오 응답 사용) |
 | 백엔드 코드 검사 (`ruff`) | 통과 |
-| 프론트엔드 테스트 (`vitest`) | **60개 통과** (파일 5개) |
+| 프론트엔드 테스트 (`vitest`) | **251개 통과** (파일 10개). 이 가운데 191개가 여행 계획 테스트 |
 | 프론트엔드 코드 검사 (`eslint`), 빌드 (`vite build`) | 통과 |
 | 실제 모델(GPU) 테스트 (`pytest --run-gpu`) | **28개 통과** (여섯 번 실행해 여섯 번 모두. 마지막 두 번은 CUDA 파일을 파이썬 패키지로 받게 바꾼 뒤) |
 | GPU 사용 | 49개 층 전부 GPU, 모델이 VRAM 약 8.4GB 사용 |
 | 응답 시간 | 글: 첫 글자 0.3초 · 전체 1.3~1.5초 · 초당 약 60토큰 / 이미지: 살펴보기 0.4초 + 답변 1.5초 |
 | 브라우저에서 직접 사용 | 글 대화, 위기 안내, 이미지 대화, 멈춤, 도움받을 수 있는 곳 모두 동작 |
+| 여행 계획: 카카오 키가 없을 때(기본 상태) | `여행 계획` 탭에 "꺼져 있어요" 안내만 보이고 지도 칸을 만들지 않음. 밖으로 나가는 요청 0건, 마음 대화는 그대로 동작(10번) |
+| 여행 계획: 실제 모델 + 가짜 카카오 응답 | 조건 입력 → 날짜별 코스·길·시간표 → AI 소개글 → 코스 고치기 → 캘린더 파일까지 브라우저에서 동작(10번) |
+| 여행 계획: 실제 카카오 서버 | **확인하지 못함.** 카카오 키가 켜지지 않아 실제 지도·장소 검색·길찾기는 한 번도 써 보지 못함(10번, 11번) |
 | NVIDIA CUDA Toolkit 없이 실행 | Toolkit을 찾지 못하게 한 상태에서 `check_gpu.py`, GPU 테스트 28개, `setup.cmd` → `start.cmd` → 브라우저의 글·이미지 답변이 모두 GPU로 정상. 쓰인 CUDA 파일은 파이썬 패키지 `nvidia-cublas` 와 그래픽 드라이버의 것뿐(5번). 릴리스 `v0.2.0` 의 zip을 새 폴더에 처음부터 설치했을 때도 같음(7번). Toolkit이 실제로 없는 컴퓨터에서는 확인하지 못함 |
-| 깃허브 CI | PR #1~#15 를 `main` 에 합칠 때마다 통과(15번) |
+| 깃허브 CI | PR #1~#15 를 `main` 에 합칠 때마다 통과(15번). 여행 계획 PR #17·#18 은 PR에서 통과(8번) |
 | 깃허브 CD(Release 워크플로) | `main` 에서 10번, 버전 태그 `v0.1.0` 과 `v0.2.0` 에서 한 번씩 실행해 모두 통과 |
 | 깃허브 릴리스 | 버전 태그를 올리자 릴리스에 묶음(zip)이 자동으로 올라감. [v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0), [v0.2.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.2.0) 두 번 |
 | 릴리스 zip으로 처음부터 설치 | `v0.1.0`: zip 내려받기 → `setup.cmd`(모델 7.2GB 내려받기까지 170초) → `start.cmd` 로 글·이미지 답변까지 정상. `v0.2.0`: NVIDIA CUDA Toolkit을 찾지 못하게 한 상태에서 같은 순서로 정상(`setup.cmd` 50초, 모델은 받아 둔 파일을 연결) |
 
 ## 2. 백엔드 테스트
 
-`backend` 폴더에서 실행했습니다. 모델 없이 연습용 엔진으로 도는 테스트입니다.
+`backend` 폴더에서 실행했습니다. 모델 없이 연습용 엔진으로 도는 테스트입니다. 여행 계획 테스트(`test_travel_*.py`, 233개)는 카카오를 가짜 응답으로 바꿔 끼워서 돌기 때문에 카카오 키도 인터넷도 쓰지 않습니다.
 
 아래 출력은 GPU 실행 패키지까지 설치된 프로젝트의 가상환경에서 실행한 것입니다(그래서 `plugins` 줄에 `huggingface_hub` 가 보입니다). `requirements.txt` 와 `requirements-dev.txt` 만 설치한 깨끗한 환경에서는 깃허브 CI가 PR마다 리눅스와 윈도우에서 같은 테스트를 돌립니다(8번). 320개였던 예전 실행은 그런 새 가상환경을 이 노트북에 만들어 돌린 것이었습니다.
 
@@ -42,28 +45,35 @@ rootdir: C:\maeum-talk\backend
 configfile: pyproject.toml
 testpaths: tests
 plugins: anyio-4.16.0, huggingface_hub-2.8.0
-collected 360 items
+collected 593 items
 
-tests\gpu\test_real_model.py ssssssssssssssssssssssssssss                [  7%]
-tests\test_chat_image.py .................                               [ 12%]
-tests\test_chat_safety.py .........                                      [ 15%]
-tests\test_chat_text.py ...........................                      [ 22%]
-tests\test_crisis.py ................................................... [ 36%]
-.............                                                            [ 40%]
-tests\test_health.py ......                                              [ 41%]
-tests\test_images.py .....................                               [ 47%]
-tests\test_llama_engine_basics.py ..................                     [ 52%]
-tests\test_output_guard.py ............................................. [ 65%]
-.......                                                                  [ 67%]
-tests\test_package.py .                                                  [ 67%]
-tests\test_privacy.py ............                                       [ 70%]
-tests\test_prompts.py .....................................              [ 81%]
-tests\test_resources.py ...                                              [ 81%]
-tests\test_resources_sync.py .                                           [ 82%]
-tests\test_security.py ........................                          [ 88%]
-tests\test_static.py .....                                               [ 90%]
-tests\test_streaming.py ..                                               [ 90%]
-tests\test_token_filter.py .................................             [100%]
+tests\gpu\test_real_model.py ssssssssssssssssssssssssssss                [  4%]
+tests\test_chat_image.py .................                               [  7%]
+tests\test_chat_safety.py .........                                      [  9%]
+tests\test_chat_text.py ...........................                      [ 13%]
+tests\test_crisis.py ................................................... [ 22%]
+.............                                                            [ 24%]
+tests\test_health.py ......                                              [ 25%]
+tests\test_images.py .....................                               [ 29%]
+tests\test_llama_engine_basics.py ..................                     [ 32%]
+tests\test_output_guard.py ............................................. [ 39%]
+.......                                                                  [ 40%]
+tests\test_package.py .                                                  [ 40%]
+tests\test_privacy.py ............                                       [ 43%]
+tests\test_prompts.py .....................................              [ 49%]
+tests\test_resources.py ...                                              [ 49%]
+tests\test_resources_sync.py .                                           [ 49%]
+tests\test_security.py ........................                          [ 53%]
+tests\test_static.py .....                                               [ 54%]
+tests\test_streaming.py ..                                               [ 55%]
+tests\test_token_filter.py .................................             [ 60%]
+tests\test_travel_api.py ............................................... [ 68%]
+................                                                         [ 71%]
+tests\test_travel_kakao.py ...................................           [ 77%]
+tests\test_travel_planner.py ........................................... [ 84%]
+...................................                                      [ 90%]
+tests\test_travel_privacy.py ......................................      [ 96%]
+tests\test_travel_setup.py ...................                           [100%]
 
 =========================== short test summary info ===========================
 SKIPPED [9] tests\gpu\test_real_model.py: 실제 모델 테스트입니다. 실행하려면 --run-gpu 를 붙이세요.
@@ -72,7 +82,7 @@ SKIPPED [5] tests\gpu\test_real_model.py:119: 실제 모델 테스트입니다. 
 SKIPPED [4] tests\gpu\test_real_model.py:148: 실제 모델 테스트입니다. 실행하려면 --run-gpu 를 붙이세요.
 SKIPPED [2] tests\gpu\test_real_model.py:174: 실제 모델 테스트입니다. 실행하려면 --run-gpu 를 붙이세요.
 SKIPPED [2] tests\gpu\test_real_model.py:228: 실제 모델 테스트입니다. 실행하려면 --run-gpu 를 붙이세요.
-====================== 332 passed, 28 skipped in 10.73s =======================
+====================== 565 passed, 28 skipped in 12.03s =======================
 ```
 
 ```powershell
@@ -82,7 +92,7 @@ python -m ruff format --check .
 
 ```text
 All checks passed!
-45 files already formatted
+60 files already formatted
 ```
 
 ## 3. 프론트엔드 테스트
@@ -96,41 +106,43 @@ npm run build
 ```
 
 ```text
-> maeum-talk-frontend@0.1.0 lint
+> maeum-talk-frontend@0.2.0 lint
 > eslint .
 ```
 
 ```text
-> maeum-talk-frontend@0.1.0 test
+> maeum-talk-frontend@0.2.0 test
 > vitest run
 
 
  RUN  v5.1.2 C:/maeum-talk/frontend
 
 
- Test Files  5 passed (5)
-      Tests  60 passed (60)
-   Start at  07:33:12
-   Duration  7.45s (tests 68%, environment 24%, setup 6%, transform 1%, import 1%)
+ Test Files  10 passed (10)
+      Tests  251 passed (251)
+   Start at  11:27:23
+   Duration  20.22s (tests 73%, environment 21%, setup 5%, import 1%)
 ```
 
 ```text
-> maeum-talk-frontend@0.1.0 build
+> maeum-talk-frontend@0.2.0 build
 > vite build
 
 vite v8.4.4 building client environment for production...
 transforming...
-✓ 31 modules transformed.
+✓ 40 modules transformed.
 rendering chunks...
 computing gzip size...
 dist/index.html                   0.62 kB │ gzip:  0.40 kB
-dist/assets/index-DbncJnvV.css    9.68 kB │ gzip:  2.80 kB
-dist/assets/index-DWvLP53l.js   238.47 kB │ gzip: 75.74 kB
+dist/assets/index-7E18fp90.css   16.15 kB │ gzip:  4.07 kB
+dist/assets/index-8eJJJQJw.js   269.72 kB │ gzip: 85.78 kB
 
-✓ built in 107ms
+✓ built in 88ms
 ```
 
-테스트 60개의 이름입니다(무엇을 확인하는지 이름에 적어 두었습니다).
+빌드 결과에는 지도 칸의 파일(`travel-map.html`, `travel-map.js`, `travel-map.css`)도 `dist` 폴더에 함께 들어갑니다(`frontend/public` 의 파일을 그대로 옮긴 것이라 위 목록에는 나오지 않습니다).
+
+마음 대화 테스트 60개의 이름입니다(무엇을 확인하는지 이름에 적어 두었습니다). 여행 계획 테스트 191개의 이름은 그 아래에 접어 두었습니다.
 
 ```text
  ✓ src/api/client.test.js > streamChat > 글만 보낼 때는 /api/chat 에 JSON으로 보낸다
@@ -193,9 +205,206 @@ dist/assets/index-DWvLP53l.js   238.47 kB │ gzip: 75.74 kB
  ✓ src/App.test.jsx > 서버 상태 표시 > 모델을 불러오지 못했으면 이유를 보여 준다
  ✓ src/App.test.jsx > 서버 상태 표시 > 불러오는 중이던 모델이 준비되면 표시가 바뀐다
  ✓ src/App.test.jsx > 도움받을 수 있는 곳 > 상담 전화 목록과 확인 날짜, 출처를 보여 주고 Esc로 닫힌다
- Test Files  5 passed (5)
-      Tests  60 passed (60)
 ```
+
+<details>
+<summary>여행 계획 테스트 191개의 이름 (눌러서 펼치기)</summary>
+
+```text
+ ✓ src/App.travel.test.jsx > 화면 고르기 > 처음에는 마음 대화가 보이고, 여행 탭을 열기 전에는 여행 요청이 하나도 나가지 않는다
+ ✓ src/App.travel.test.jsx > 화면 고르기 > 여행 탭을 누르면 여행 화면이 보이고 대화 입력 칸은 숨는다
+ ✓ src/App.travel.test.jsx > 화면 고르기 > 여행 탭에서도 전문 상담 안내와 109는 그대로 보인다
+ ✓ src/App.travel.test.jsx > 화면 고르기 > 탭을 오가도 대화와 여행 계획이 지워지지 않고, 설정도 다시 묻지 않는다
+ ✓ src/App.travel.test.jsx > 화면 고르기 > 여행 요청에는 상담 대화의 내용이 실리지 않는다
+ ✓ src/App.travel.test.jsx > 카카오 키가 없을 때 > 키를 넣으려다 생긴 실수(commented)를 서버가 알려 주면 까닭을 먼저 보여 준다
+ ✓ src/App.travel.test.jsx > 카카오 키가 없을 때 > 키를 넣으려다 생긴 실수(bad_shape)를 서버가 알려 주면 까닭을 먼저 보여 준다
+ ✓ src/App.travel.test.jsx > 카카오 키가 없을 때 > 키를 넣으려다 생긴 실수(missing_one)를 서버가 알려 주면 까닭을 먼저 보여 준다
+ ✓ src/App.travel.test.jsx > 카카오 키가 없을 때 > 실수가 없거나 모르는 종류면 까닭 칸을 만들지 않는다
+ ✓ src/App.travel.test.jsx > 카카오 키가 없을 때 > 꺼져 있다는 안내와 켜는 방법을 보여 주고, 카카오로는 아무것도 보내지 않는다고 알린다
+ ✓ src/App.travel.test.jsx > 카카오 키가 없을 때 > '다시 확인'을 누르면 설정을 다시 묻고, 켜졌으면 입력 칸을 보여 준다
+ ✓ src/App.travel.test.jsx > 카카오 키가 없을 때 > 대화는 그대로 쓸 수 있다
+ ✓ src/App.travel.test.jsx > 카카오 키가 없을 때 > 서버에 연결할 수 없으면 알려 주고 다시 확인할 수 있다
+ ✓ src/App.travel.test.jsx > 여행 조건 적기 > 고른 조건이 그대로 서버에 전달된다
+ ✓ src/App.travel.test.jsx > 여행 조건 적기 > 처음 값은 내일 출발, 1박 2일, 명소, 보통, 자동차, 10시이다
+ ✓ src/App.travel.test.jsx > 여행 조건 적기 > 지역 이름이 카카오로 전송된다는 것과 메모는 전송되지 않는다는 것을 칸 옆에 적어 둔다
+ ✓ src/App.travel.test.jsx > 여행 조건 적기 > 지역 이름이 잘못되면() 보내지 않고 이유를 알려 준다
+ ✓ src/App.travel.test.jsx > 여행 조건 적기 > 지역 이름이 잘못되면(부산!!) 보내지 않고 이유를 알려 준다
+ ✓ src/App.travel.test.jsx > 여행 조건 적기 > 지역 이름이 잘못되면(<b>부산</b>) 보내지 않고 이유를 알려 준다
+ ✓ src/App.travel.test.jsx > 여행 조건 적기 > 지역 이름이 잘못되면(가가가가가가가가가가가가가가가가가가가가가) 보내지 않고 이유를 알려 준다
+ ✓ src/App.travel.test.jsx > 여행 조건 적기 > 관심사를 모두 빼면 하나 이상 고르라고 알려 준다
+ ✓ src/App.travel.test.jsx > 여행 조건 적기 > 날짜를 지우면 날짜를 고르라고 알려 준다
+ ✓ src/App.travel.test.jsx > 여행 조건 적기 > 여행 기간은 서버가 알려 준 최대 일수까지만 고를 수 있다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 만드는 동안 지금 하는 일을 알려 주고, 계획이 오면 바로 보여 준다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 날짜·기간·이동 수단과 카카오가 알아본 지역을 보여 준다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 첫날의 장소를 순서와 시각, 분류·주소·전화와 함께 보여 준다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 장소 사이의 이동 시간과 거리를 보여 주고, 어림한 구간에는 어림값이라고 적는다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 영업시간·요금은 확인하지 못했다는 것과 시각이 예상이라는 것을 항상 알린다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 길찾기 대신 어림한 구간이 있으면 그 이유를 알린다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 길을 모두 찾았으면 어림했다는 안내를 띄우지 않는다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > AI가 장소를 고르지 못했으면(model_loading) 그 사실을 알린다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > AI가 장소를 고르지 못했으면(model_busy) 그 사실을 알린다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > AI가 장소를 고르지 못했으면(few_candidates) 그 사실을 알린다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > AI가 장소를 고르지 못했으면(something_new) 그 사실을 알린다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > AI가 쓴 소개글에는 AI가 썼다는 표시를 붙이고, 없으면 그 칸을 만들지 않는다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 찾은 장소가 적어 날짜가 모자라면 알려 준다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 날짜 탭을 누르면 그날의 일정으로 바뀐다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 장소 이름은 카카오맵의 그 장소 화면으로 가는 링크이고, 새 창으로 열며 온 곳을 알리지 않는다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 서버가 준 주소가 이상하면 링크로 만들지 않는다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 장소 이름에 HTML이 섞여 있어도 글자 그대로 보여 준다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 자동차 여행은 그날의 장소를 한 번에 잇는 카카오맵 길찾기 링크를 준다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 대중교통 여행은 구간마다 링크를 주고, 카카오가 알려 준 환승·요금을 보여 준다
+ ✓ src/App.travel.test.jsx > 여행 계획 보기 > 새 계획을 만들면 앞의 계획은 지워진다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 계획이 생기기 전에는 지도 칸을 만들지 않는다(카카오에 접속하지 않는다)
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도는 이 화면과 주소가 다른 칸에 따로 넣고, 그 칸이 할 수 있는 일을 줄여 둔다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 이 화면에는 카카오 스크립트를 직접 넣지 않는다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도 칸이 준비됐다고 하면 지도 키를 주고, 그릴 장소와 길을 넘긴다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도 칸으로는 날짜·시각·주소·전화·메모를 넘기지 않는다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 목록에서 번호를 누르면 지도에서 그 장소를 보여 달라고 한다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 날짜 탭을 바꾸면 지도도 그날을 보여 달라고 한다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도에서 장소를 누르면 그날로 옮겨 가서 그 장소를 강조한다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도 칸이 이상한 쪽지(없는 날)를 보내도 화면이 바뀌지 않는다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도 칸이 이상한 쪽지(없는 장소)를 보내도 화면이 바뀌지 않는다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도 칸이 이상한 쪽지(숫자가 아닌 값)를 보내도 화면이 바뀌지 않는다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도 칸이 이상한 쪽지(모르는 종류)를 보내도 화면이 바뀌지 않는다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도 칸이 이상한 쪽지(다른 머리말)를 보내도 화면이 바뀌지 않는다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도 칸이 이상한 쪽지(빈 쪽지)를 보내도 화면이 바뀌지 않는다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도 칸이 아닌 곳에서 온 쪽지는 받지 않는다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도를 불러오지 못해도 일정표와 캘린더 내려받기는 그대로 쓸 수 있다
+ ✓ src/App.travel.test.jsx > 지도 칸 > 지도가 준비되기 전에는 그릴 것을 보내지 않는다
+ ✓ src/App.travel.test.jsx > 코스 고치기 > '빼기'를 누르면 좌표와 머무는 시간만 보내 다시 계산하고, 새 시간표를 보여 준다
+ ✓ src/App.travel.test.jsx > 코스 고치기 > 명소를 빼면 "더 볼 만한 곳"으로 돌아가고, 식사 자리는 돌아가지 않는다
+ ✓ src/App.travel.test.jsx > 코스 고치기 > ▲▼로 순서를 바꾸면 바뀐 순서의 좌표로 다시 계산한다
+ ✓ src/App.travel.test.jsx > 코스 고치기 > "더 볼 만한 곳"의 장소를 보고 있는 날의 맨 뒤에 넣을 수 있다
+ ✓ src/App.travel.test.jsx > 코스 고치기 > 하루에 넣을 수 있는 곳 수를 다 채우면 더 넣을 수 없다
+ ✓ src/App.travel.test.jsx > 코스 고치기 > 다시 계산하는 동안에는 알려 주고 다른 고치기 버튼을 잠근다
+ ✓ src/App.travel.test.jsx > 코스 고치기 > 다시 계산하지 못하면 이유를 알리고 코스는 그대로 둔다
+ ✓ src/App.travel.test.jsx > 코스 고치기 > 고친 뒤에 어림한 구간이 없어지면 어림했다는 안내도 사라진다
+ ✓ src/App.travel.test.jsx > 코스 고치기 > 고친 뒤에 어림한 구간이 새로 생기면 그 이유를 알린다
+ ✓ src/App.travel.test.jsx > 코스 고치기 > 고친 코스가 지도에도 다시 그려진다
+ ✓ src/App.travel.test.jsx > 캘린더에 넣기 > 버튼을 누르면 일정이 담긴 .ics 파일을 이 브라우저 안에서 만들어 내려받는다
+ ✓ src/App.travel.test.jsx > 캘린더에 넣기 > 고친 코스가 파일에 그대로 담긴다
+ ✓ src/App.travel.test.jsx > 캘린더에 넣기 > 어떤 캘린더에 어떻게 넣는지 설명을 함께 보여 준다
+ ✓ src/App.travel.test.jsx > 위기 신호가 보일 때 > 여행 계획 대신 상담 전화 안내를 가장 위에 보여 주고, 지도는 만들지 않는다
+ ✓ src/App.travel.test.jsx > 위기 신호가 보일 때 > 안내가 떠 있어도 다시 계획을 만들 수 있고, 위기 신호가 없으면 안내는 사라진다
+ ✓ src/App.travel.test.jsx > 위기 신호가 보일 때 > 위기 신호가 없으면 안내 카드를 띄우지 않는다
+ ✓ src/App.travel.test.jsx > 문제가 생겼을 때 > 서버가 오류(no_places)를 알리면 그 문구를 보여 주고 다시 시도할 수 있다
+ ✓ src/App.travel.test.jsx > 문제가 생겼을 때 > 서버가 오류(kakao_quota)를 알리면 그 문구를 보여 주고 다시 시도할 수 있다
+ ✓ src/App.travel.test.jsx > 문제가 생겼을 때 > 서버가 오류(busy)를 알리면 그 문구를 보여 주고 다시 시도할 수 있다
+ ✓ src/App.travel.test.jsx > 문제가 생겼을 때 > 서버가 요청을 거절하면(422) 서버가 알려 준 이유를 보여 준다
+ ✓ src/App.travel.test.jsx > 문제가 생겼을 때 > 서버에 연결할 수 없으면 알기 쉬운 안내를 보여 준다
+ ✓ src/App.travel.test.jsx > 문제가 생겼을 때 > 계획을 받기 전에 연결이 끊기면 알려 준다
+ ✓ src/App.travel.test.jsx > 문제가 생겼을 때 > 계획을 받은 뒤 소개글을 쓰다가 끊기면, 받은 계획은 그대로 보여 주고 끊겼다고 알린다
+ ✓ src/App.travel.test.jsx > 문제가 생겼을 때 > '멈춤'을 누르면 요청을 끊고 오류 없이 처음 상태로 돌아간다
+ ✓ src/App.travel.test.jsx > 여행 화면의 개인정보 > 무엇이 카카오로 나가고 무엇이 나가지 않는지 화면에 적어 둔다
+ ✓ src/App.travel.test.jsx > 여행 화면의 개인정보 > 여행 계획을 브라우저 저장소나 쿠키에 남기지 않는다
+ ✓ src/App.travel.test.jsx > 여행 화면의 개인정보 > 브라우저가 보내는 요청은 모두 같은 주소의 /api 이고, 사용자가 적은 글은 주소에 붙이지 않는다
+ ✓ src/App.travel.test.jsx > 여행 화면의 개인정보 > 이 화면이 직접 불러오는 바깥 주소는 없다(바깥으로 가는 것은 사용자가 누르는 카카오맵 링크뿐)
+ ✓ src/travel/MapFrame.test.jsx > 지도 칸을 품는 쪽(MapFrame) > 20초 안에 지도가 준비되지 않으면 불러오지 못했다고 알린다
+ ✓ src/travel/MapFrame.test.jsx > 지도 칸을 품는 쪽(MapFrame) > 준비됐다는 쪽지를 받았으면 시간이 지나도 문제로 보지 않는다
+ ✓ src/travel/MapFrame.test.jsx > 지도 칸을 품는 쪽(MapFrame) > 문제를 알릴 때 카카오에 등록해야 하는 지도 칸의 주소를 함께 보여 준다
+ ✓ src/travel/MapFrame.test.jsx > 지도 칸을 품는 쪽(MapFrame) > 지도 칸은 이 화면과 다른 주소(localhost ↔ 127.0.0.1)에서 연다
+ ✓ src/travel/MapFrame.test.jsx > 지도 칸을 품는 쪽(MapFrame) > 지도 칸을 떼어 놓을 주소가 없으면 칸을 만들지 않고 까닭을 알린다
+ ✓ src/travel/MapFrame.test.jsx > 지도 칸을 품는 쪽(MapFrame) > 지도 키와 그릴 것은 지도 칸의 주소로만 보낸다
+ ✓ src/travel/MapFrame.test.jsx > 지도 칸을 품는 쪽(MapFrame) > 지도 칸의 주소가 아닌 곳에서 온 쪽지는 받지 않는다
+ ✓ src/travel/MapFrame.test.jsx > 지도 칸을 품는 쪽(MapFrame) > 화면에서 사라지면 쪽지를 더 받지 않는다
+ ✓ src/travel/MapFrame.test.jsx > 지도 칸을 품는 쪽(MapFrame) > 장소를 눌렀다는 쪽지를 받으면 몇 일차 몇 번째인지 알려 준다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 문서(travel-map.html) > 문서 안에 직접 쓴 스크립트나 스타일이 없다(보안 규칙이 막기 때문에 모두 파일로 둔다)
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 문서(travel-map.html) > 불러오는 파일은 모두 같은 주소의 것이다(카카오 스크립트는 키를 받은 뒤에만 불러온다)
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 문서(travel-map.html) > 카카오에는 주소의 앞부분(origin)만 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 시작하면 바깥 화면에 준비됐다고 알리고, 키를 받기 전에는 카카오 스크립트를 불러오지 않는다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 키를 받으면 카카오 지도 스크립트를 그 키로 불러온다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 키를 여러 번 받아도 스크립트는 한 번만 불러온다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 키의 모양이 이상하면(빈 값) 불러오지 않고 문제를 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 키의 모양이 이상하면(너무 짧은 값) 불러오지 않고 문제를 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 키의 모양이 이상하면(주소처럼 생긴 값) 불러오지 않고 문제를 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 키의 모양이 이상하면(글자가 아닌 값) 불러오지 않고 문제를 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 키의 모양이 이상하면(없는 값) 불러오지 않고 문제를 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 카카오 스크립트를 받지 못하면 문제를 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 스크립트는 받았는데 지도 기능이 없으면 문제를 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 지도를 만들다 오류가 나면 문제를 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 시작과 지도 키 > 지도가 만들어지면 안내 글을 숨기고 준비됐다고 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 장소마다 순서 번호가 적힌 단추를, 길마다 선을 그린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 단추는 그 장소의 좌표(위도, 경도 순서)에 올리고, 누를 수 있게 한다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 어림한 구간은 점선으로, 길을 찾은 구간은 실선으로 그린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 식사·카페 자리는 모양을 달리하고, 보고 있지 않은 날은 흐리게 그린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 지도는 보고 있는 날의 장소가 모두 보이게 맞춘다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 코스에 넣지 않은 후보는 작은 점으로 그리고, 누를 수 없다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 장소 이름에 HTML이 섞여 있어도 글자로만 넣는다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 다시 그릴 때는 앞서 그린 것을 지운다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 지도가 준비되기 전에 받은 그림은 기억해 두었다가 준비되면 그린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 좌표나 색이 이상한 자료는 건너뛰거나 기본값으로 바꾼다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 빈 그림을 받아도 멈추지 않는다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 날짜 목록이 없는 그림을 받아도 멈추지 않는다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 그리기 > 장소가 하나도 없는 그림을 받아도 멈추지 않는다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 누르기와 쪽지 > 장소 단추를 누르면 몇 일차 몇 번째인지만 바깥 화면에 알린다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 누르기와 쪽지 > 바깥 화면이 장소를 가리키면 그 단추를 강조하고 지도를 그쪽으로 옮긴다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 누르기와 쪽지 > 없는 장소를 가리켜도 멈추지 않는다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 누르기와 쪽지 > 바깥 화면이 아닌 곳에서 온 쪽지는 받지 않는다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 누르기와 쪽지 > 모르는 쪽지(빈 쪽지)는 무시한다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 누르기와 쪽지 > 모르는 쪽지(글자)는 무시한다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 누르기와 쪽지 > 모르는 쪽지(종류가 없는 쪽지)는 무시한다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 누르기와 쪽지 > 모르는 쪽지(다른 머리말)는 무시한다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 누르기와 쪽지 > 모르는 쪽지(모르는 종류)는 무시한다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 누르기와 쪽지 > 바깥 화면으로 보내는 쪽지에는 종류와 번호, 오류 종류만 담는다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 크기 > 다른 탭을 보다 돌아와 칸이 다시 보이면 지도를 다시 맞춘다
+ ✓ src/travel/mapFrameScript.test.js > 지도 칸 스크립트: 크기 > 보이는 채로 크기만 바뀔 때는 사용자가 보던 자리를 건드리지 않는다
+ ✓ src/travel/links.test.js > 카카오맵 길찾기 링크 > 자동차는 들르는 곳을 차례로 잇는다(이름,위도,경도 순서)
+ ✓ src/travel/links.test.js > 카카오맵 길찾기 링크 > 도보와 대중교통은 카카오가 정한 이름(walk, traffic)을 쓴다
+ ✓ src/travel/links.test.js > 카카오맵 길찾기 링크 > 대중교통은 경유지를 넣을 수 없어서 두 곳만 이을 수 있다
+ ✓ src/travel/links.test.js > 카카오맵 길찾기 링크 > 한 번에 7곳(출발·도착과 경유지 5곳)까지만 잇는다
+ ✓ src/travel/links.test.js > 카카오맵 길찾기 링크 > 한 곳뿐이거나 모르는 이동 수단이면 링크를 만들지 않는다
+ ✓ src/travel/links.test.js > 카카오맵 길찾기 링크 > 좌표는 소수 여섯째 자리까지만 적는다
+ ✓ src/travel/links.test.js > 카카오맵 길찾기 링크 > 이름 속의 쉼표와 빗금은 구분 기호와 섞이지 않게 바꾼다
+ ✓ src/travel/links.test.js > 장소 링크 확인 > 카카오 장소 주소 모양일 때만 링크로 쓴다
+ ✓ src/travel/links.test.js > 장소 링크 확인 > 다른 모양(javascript:alert(1))은 링크로 쓰지 않는다
+ ✓ src/travel/links.test.js > 장소 링크 확인 > 다른 모양(http://place.map.kakao.com/101)은 링크로 쓰지 않는다
+ ✓ src/travel/links.test.js > 장소 링크 확인 > 다른 모양(https://place.map.kakao.com/101?next=https://example.com)은 링크로 쓰지 않는다
+ ✓ src/travel/links.test.js > 장소 링크 확인 > 다른 모양(https://place.map.kakao.com.example.com/101)은 링크로 쓰지 않는다
+ ✓ src/travel/links.test.js > 장소 링크 확인 > 다른 모양(https://example.com/)은 링크로 쓰지 않는다
+ ✓ src/travel/links.test.js > 장소 링크 확인 > 다른 모양()은 링크로 쓰지 않는다
+ ✓ src/travel/links.test.js > 장소 링크 확인 > 다른 모양(null)은 링크로 쓰지 않는다
+ ✓ src/travel/links.test.js > 장소 링크 확인 > 다른 모양(undefined)은 링크로 쓰지 않는다
+ ✓ src/travel/links.test.js > 장소 링크 확인 > 다른 모양(101)은 링크로 쓰지 않는다
+ ✓ src/travel/links.test.js > 날짜와 시간 문구 > 날짜에 요일을 붙인다
+ ✓ src/travel/links.test.js > 날짜와 시간 문구 > 여행 기간을 "몇 박 며칠"로 적는다
+ ✓ src/travel/links.test.js > 날짜와 시간 문구 > 자정을 넘긴 시각은 "다음 날"이라고 적는다
+ ✓ src/travel/links.test.js > 날짜와 시간 문구 > 거리는 1km부터 km로 적는다
+ ✓ src/travel/links.test.js > 날짜와 시간 문구 > 카카오 분류에서 마지막 말만 보여 준다
+ ✓ src/travel/links.test.js > 날짜와 시간 문구 > 오늘에서 며칠 뒤의 날짜를 이 컴퓨터의 날짜 기준으로 만든다
+ ✓ src/travel/links.test.js > 날짜와 시간 문구 > 하루를 시작하는 시각은 05:00부터 15:00까지 30분 간격이다
+ ✓ src/travel/links.test.js > 지도 칸으로 넘기는 자료 > 장소 이름·종류·좌표와 길의 좌표만 넘긴다(날짜·시각·주소·전화는 넘기지 않는다)
+ ✓ src/travel/links.test.js > 지도 칸으로 넘기는 자료 > 날짜마다 다른 색을 쓰고, 색이 모자라면 처음부터 다시 쓴다
+ ✓ src/travel/links.test.js > 지도 칸을 여는 주소 > 같은 컴퓨터를 가리키는 다른 이름으로 바꾼다(localhost ↔ 127.0.0.1)
+ ✓ src/travel/links.test.js > 지도 칸을 여는 주소 > 언제나 이 화면과 다른 주소를 돌려준다
+ ✓ src/travel/links.test.js > 지도 칸을 여는 주소 > 떼어 놓을 주소가 없으면 null 을 돌려준다(지도를 보여 주지 않는다)
+ ✓ src/travel/links.test.js > 지도 칸을 여는 주소 > 주소를 주지 않으면 지금 화면의 주소로 계산한다
+ ✓ src/travel/ics.test.js > 글 바꾸기와 줄 접기 > 쉼표·쌍반점·역빗금·줄바꿈을 정해진 방법으로 바꾼다
+ ✓ src/travel/ics.test.js > 글 바꾸기와 줄 접기 > 보이지 않는 제어 문자는 지우고, 빈 값은 빈 글로 바꾼다
+ ✓ src/travel/ics.test.js > 글 바꾸기와 줄 접기 > 75바이트가 넘는 줄은 접고, 한글 글자를 중간에서 자르지 않는다
+ ✓ src/travel/ics.test.js > 글 바꾸기와 줄 접기 > 짧은 줄은 그대로 둔다
+ ✓ src/travel/ics.test.js > 글 바꾸기와 줄 접기 > 이모지처럼 4바이트인 글자도 자르지 않는다
+ ✓ src/travel/ics.test.js > 시각 바꾸기 > 한국 시각을 세계 표준시(9시간 전)로 바꾼다
+ ✓ src/travel/ics.test.js > 시각 바꾸기 > 아침 9시 전의 일정은 세계 표준시로 전날이 된다
+ ✓ src/travel/ics.test.js > 시각 바꾸기 > 자정을 넘긴 시각("24:30")은 다음 날로 넘어간다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 줄 끝은 모두 CRLF이고, 어느 줄도 75바이트를 넘지 않는다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 머리말에 꼭 있어야 하는 줄이 들어 있다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 장소 하나가 일정 하나가 된다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 일정마다 시작·끝 시각, 고유 번호, 만든 시각이 있다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 장소의 주소·좌표·카카오맵 주소와 다음 장소까지의 이동을 적는다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 어림한 이동 시간에는 어림값이라고 적는다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 모든 일정에 "영업시간·요금은 직접 확인"이라는 주의를 넣는다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 그날의 마지막 장소에는 다음 이동을 적지 않는다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 장소 이름에 특수 문자가 있어도 파일의 틀이 깨지지 않는다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 좌표는 소수 여섯째 자리까지만 적는다(계산하다 생긴 긴 꼬리를 없앤다)
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 카카오맵 장소 주소처럼 생기지 않은 주소는 파일에 적지 않는다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 주소나 좌표가 없으면 그 줄만 뺀다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 따로 정해 주지 않으면 일정마다 다른 고유 번호를 만든다
+ ✓ src/travel/ics.test.js > 캘린더 파일 만들기 > 카페와 식사는 제목 앞에 종류를 붙인다
+ ✓ src/travel/ics.test.js > 파일로 내려받기 > 파일 이름에 지역과 출발 날짜가 들어간다
+ ✓ src/travel/ics.test.js > 파일로 내려받기 > 브라우저 안에서 파일을 만들어 내려받고, 서버로는 아무것도 보내지 않는다
+```
+
+</details>
 
 ## 4. 실제 모델(GPU) 테스트
 
@@ -414,7 +623,7 @@ CUDA의 다른 파일(`cudart64_13.dll` 등)은 목록에 없었습니다. 필�
 
 **7) 릴리스 묶음으로 새로 설치했을 때** — 위의 확인은 이미 있던 가상환경에 패키지 하나를 더 설치해서 한 것입니다. 릴리스 `v0.2.0` 의 zip을 새 폴더에 풀고 `setup.cmd` 로 처음부터 설치했을 때도 Toolkit을 찾지 못하게 한 상태에서 GPU로 돌았습니다. 결과는 7번의 "릴리스 zip으로 처음부터 설치"에 있습니다.
 
-Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙니다(10번).
+Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙니다(11번).
 
 ## 6. 브라우저에서 직접 써 보기
 
@@ -446,6 +655,8 @@ Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙�
 | 도움받을 수 있는 곳 | 좁은 창 |
 | --- | --- |
 | ![도움받을 수 있는 곳](screenshots/06-resources.jpg) | ![좁은 창](screenshots/07-narrow-window.jpg) |
+
+`여행 계획` 탭을 써 본 결과는 10번에 따로 적었습니다.
 
 ## 7. 설치·실행 스크립트와 실행 묶음
 
@@ -501,7 +712,7 @@ Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙�
 - 모델은 새로 내려받지 않았습니다. 모델을 내려받는 스크립트(`backend/scripts/download_model.py`)는 v0.1.0 때와 같은 파일이고, 그때 새로 내려받아 확인했습니다.
 - v0.1.0과 v0.2.0 사이에 바뀐 프로그램 파일은 GPU용 파일을 찾는 부분(`llama_cpp_engine.py`, `check_gpu.py`, `requirements-gpu.txt`, `setup.cmd`)과 버전 숫자뿐입니다(그 밖에는 테스트와 문서가 바뀌었습니다). 화면과 안전 장치의 코드는 같습니다.
 - 위기 신호 확인은 서버를 한 번 더 켜서 했습니다. 그때는 새 폴더에 연결해 둔 모델 파일을 이미 치운 뒤여서, 설정(`MAEUM_MODELS_DIR`)으로 원래 받아 둔 모델 폴더를 읽게 했습니다.
-- 이 노트북에는 Toolkit이 설치되어 있습니다. Toolkit이 실제로 없는 컴퓨터에서 한 것은 아닙니다(10번).
+- 이 노트북에는 Toolkit이 설치되어 있습니다. Toolkit이 실제로 없는 컴퓨터에서 한 것은 아닙니다(11번).
 
 ## 8. 깃허브 CI / CD 실행 기록
 
@@ -530,6 +741,13 @@ Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙�
 
 이 표 뒤의 실행(두 번째 릴리스 기록을 적은 PR #16 포함)은 위의 "전체 기록" 링크에서 볼 수 있습니다.
 
+여행 계획을 넣은 PR은 PR에 올린 커밋으로 돈 CI가 통과했습니다. 두 실행 모두 백엔드(리눅스·윈도우)와 프론트엔드 작업이 통과했습니다.
+
+| PR | PR에서 돈 CI |
+| --- | --- |
+| #17 여행 계획 백엔드 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50568925206) |
+| #18 여행 계획 탭 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50569599330) |
+
 ### 버전 태그로 릴리스 올리기
 
 `main` 에 합쳐질 때는 묶음을 만들어 보관하는 데까지만 하고, 릴리스에 올리는 단계는 버전 태그를 올렸을 때만 돕니다. 태그는 두 번 올렸습니다.
@@ -549,7 +767,7 @@ Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙�
 
 릴리스에 올라간 zip을 내려받아 처음부터 설치해 본 결과는 7번의 "릴리스 zip으로 처음부터 설치"에 있습니다.
 
-CI는 리눅스와 윈도우 두 곳에서 백엔드를 검사하고(`ruff`, `pytest`), 프론트엔드를 검사합니다(`eslint`, `vitest`, `vite build`). CI에는 GPU가 없어서 실제 모델 대신 연습용 엔진으로 서버의 동작을 확인합니다.
+CI는 리눅스와 윈도우 두 곳에서 백엔드를 검사하고(`ruff`, `pytest`), 프론트엔드를 검사합니다(`eslint`, `vitest`, `vite build`). CI에는 GPU가 없어서 실제 모델 대신 연습용 엔진으로 서버의 동작을 확인합니다. 카카오 키도 없어서, 여행 계획은 가짜 카카오 응답으로 확인합니다(CI는 카카오에 접속하지 않습니다).
 
 ## 9. 글자가 깨지던 문제를 조사한 기록
 
@@ -581,7 +799,66 @@ CI는 리눅스와 윈도우 두 곳에서 백엔드를 검사하고(`ruff`, `py
 
 **모델, 4비트 양자화, 실행 라이브러리 중 무엇이 원인인지는 확인하지 못했습니다.**
 
-## 10. 확인하지 못한 것
+## 10. 여행 계획 (카카오맵) 확인 기록
+
+여행 계획 기능(PR #17, #18)을 확인한 기록입니다. **실제 카카오 서버로는 아직 확인하지 못했습니다.** 확인할 때 카카오 키가 켜져 있지 않았기 때문에, 카카오 부분은 가짜 응답으로 바꿔 끼워 확인했습니다.
+
+| 무엇으로 확인했나요 | 카카오 | 모델 | 어디에 적었나요 |
+| --- | --- | --- | --- |
+| 자동 테스트 (백엔드 233개, 프론트엔드 191개) | 가짜 응답 | 연습용 엔진 | 2번, 3번 |
+| `start.cmd` 와 같은 방식으로 켠 서버 | 접속하지 않음(키 없음) | 실제 모델(GPU) | 아래 1) |
+| 연습용 서버 | 가짜 응답 | 실제 모델(GPU) | 아래 2) |
+| 실제 카카오 서버 | — | — | **확인하지 못함.** 아래 3) |
+
+### 1) 카카오 키가 없을 때 (기본 상태)
+
+쓸 수 있는 카카오 키가 없는 상태로 서버를 켜고(`http://localhost:8000`) 브라우저에서 확인했습니다.
+
+| 해 본 것 | 결과 |
+| --- | --- |
+| `여행 계획` 탭 열기 | `여행 계획 기능이 꺼져 있어요` 와 켜는 방법 4단계, 카카오에 등록할 주소 두 개(`http://localhost:8000`, `http://127.0.0.1:8000`)가 보임. 지도 칸(iframe)은 만들어지지 않음 |
+| 키가 적힌 줄 맨 앞에 `#` 이 남아 있는 `.env` 로 켰을 때 | 탭 맨 위에 빨간 글로 "`.env` 파일에 키가 적혀 있지만, 그 줄 맨 앞에 # 이 남아 있어요…" 가 나옴. `/api/travel/config` 의 답은 `enabled: false`, `js_key: null`, `problem: "commented"` 이고 키 값은 들어 있지 않음 |
+| 네트워크 | 여행 탭을 연 뒤에도 `localhost:8000` 밖으로 나가는 요청 0건 |
+| 여행 API를 직접 부름 | `POST /api/travel/plan`, `POST /api/travel/day` 모두 503과 "여행 기능이 꺼져 있습니다…" |
+| 화면의 보안 규칙 | 화면의 `Content-Security-Policy` 는 여행 기능을 넣기 전과 같음(다른 주소의 칸을 허용하는 `frame-src` 없음). 지도 칸 문서(`/travel-map.html`)에는 `X-Frame-Options: DENY` 가 붙어 어디에도 넣을 수 없음. 새로 붙은 것은 `Cross-Origin-Opener-Policy: same-origin` 하나(이 화면이 연 새 창이 이 화면을 건드리지 못하게 함) |
+| 마음 대화 | 그대로 동작. 실제 모델의 답변 `GPU · 1.0초 · 초당 64토큰`, 밖으로 나가는 요청 0건 |
+
+### 2) 실제 모델 + 가짜 카카오 응답 (연습용 서버)
+
+카카오 부분만 가짜로 바꾼 연습용 서버를 `http://localhost:8000` 에 켜고 브라우저에서 써 봤습니다. 모델은 실제 모델(GPU)이고, 장소는 "연습문화마을", "연습식당1-1" 같은 **가짜 이름**입니다. 그래서 여기서 확인한 것은 화면과 서버의 흐름입니다. 추천이 쓸 만한지와 실제 지도는 확인하지 못했습니다.
+
+| 해 본 것 | 결과 |
+| --- | --- |
+| 부산, 1박 2일, 메모를 적고 `여행 계획 만들기` | 서버가 진행 단계(장소 찾기 → 고르기 → 길 찾기)를 차례로 알려 주고, 계획이 오면 날짜 탭·장소(예상 시각, 머무는 시간)·이동 구간·`더 볼 만한 곳`·캘린더 칸이 나옴 |
+| AI가 장소 고르기 | 실제 모델이 후보의 번호로 골랐음(서버가 알려 주는 `selection` 값이 `model`) |
+| AI 소개글 | "1일차에는 연습문화마을과 연습식당1-1을 거쳐 …" 처럼 일정표에 있는 이름으로 쓴 글이 나옴 |
+| 지도 칸 | 주소가 다른 칸(`http://127.0.0.1:8000/travel-map.html`)으로 만들어짐. 화면 쪽 코드가 지도 칸의 내용을 읽으려 하면 브라우저가 막고, 화면 쪽에는 카카오 스크립트가 없음(`window.kakao` 없음) |
+| 지도 표시 | 가짜 키라서 지도는 그려지지 않음(없는 키로 지도 프로그램을 요청하면 카카오가 `401`, "appKey … does not exist" 로 거절하는 것은 따로 확인함). "지도를 불러오지 못했어요…" 안내와 등록할 주소가 나오고, 일정표와 캘린더는 그대로 쓸 수 있음. **실제 지도가 그려지는지는 확인하지 못함** |
+| `빼기` | 뺀 명소가 `더 볼 만한 곳` 으로 돌아가고, 그날의 시각과 이동 구간이 다시 계산됨 |
+| `○일차에 넣기`, `▲` | 그날 맨 뒤에 들어가거나 순서가 바뀌고, 다시 계산됨 |
+| 날짜 탭, 화면 오가기 | 2일차 일정으로 바뀜. `마음 대화` 에 다녀와도 계획과 지도 칸이 그대로 있음 |
+| `캘린더 파일(.ics) 내려받기` | 파일 이름 `마음톡-여행-부산-2026-12-21.ics`, 종류 `text/calendar;charset=utf-8`, 일정 8개. 줄 끝은 모두 CRLF, 가장 긴 줄 75바이트. 10:00에 시작하는 일정이 `DTSTART:20261221T010000Z`(세계 표준시 01:00 = 한국 시각 10:00)로 적힘 |
+| 메모에 위기 신호가 있는 글을 적음 | 상담 전화 카드(109, 1577-0199, 1388, 1588-9191, 119·112)가 맨 위에 나오고, 계획은 만들지 않음 |
+| 좁은 창(가로 375px) | 가로로 넘치는 부분 없음 |
+
+이 확인에서 고친 것이 두 가지 있습니다(둘 다 #17에 들어 있습니다).
+
+- **소개글이 한 문장도 나오지 않았습니다.** 가짜 장소 이름에 숫자("연습식당1-1")가 들어 있어서, "숫자가 든 문장은 확인할 수 없는 정보일 수 있다"는 규칙에 모든 문장이 걸렸기 때문입니다. 실제 가게 이름에도 숫자가 흔하므로("○○식당 2호점"), 일정표에 있는 장소 이름을 먼저 지우고 나머지 글만 검사하도록 고쳤습니다. 고친 뒤 실제 모델의 소개글이 나왔습니다.
+- **지도 칸을 여는 방식을 바꿨습니다.** 처음에는 "출처가 없는 칸"(iframe의 sandbox)으로 만들었는데, 확인에 쓴 브라우저(클로드 앱 안의 브라우저)에서는 그런 칸이 보내는 요청이 모두 막혀 지도 칸의 파일조차 받아 오지 못했습니다(일반 크롬에서도 그런지는 확인하지 않았습니다). 그래서 같은 컴퓨터의 다른 이름(`localhost` ↔ `127.0.0.1`)으로 칸을 여는 지금의 방식으로 바꿨습니다. 이 방식에서는 칸의 파일이 정상으로 열리고, 화면과 지도 칸이 쪽지를 주고받는 것까지 확인했습니다.
+
+### 3) 실제 카카오 서버 — 확인하지 못함
+
+카카오 키가 켜지지 않아, **실제 키로는 카카오에 한 번도 요청을 보내지 않았습니다.** 서버가 보내는 장소 검색·길찾기 요청은 모두 가짜 응답으로 바꿔 끼워서, 카카오로 나간 것이 없습니다. 이 작업을 하면서 카카오 쪽으로 나간 것은 두 가지입니다: 카카오의 공개 문서와 지도 예제 페이지를 브라우저로 읽은 것, 그리고 없는 키(가짜 키)로 지도 프로그램을 요청해 거절(`401`)당한 것. 그래서 아래는 확인하지 못했습니다.
+
+- 실제 키로 지도가 그려지는지(카카오에 등록한 주소가 맞는지, 지도 칸의 보안 규칙이 카카오 지도에 필요한 주소를 빠짐없이 허용하는지)
+- 카카오 장소 검색과 길찾기의 실제 응답을 제대로 읽는지(카카오 문서의 응답 예시를 보고 만들었습니다)
+- "지역 이름 + 낱말" 검색으로 쓸 만한 명소가 나오는지, AI가 고른 결과가 그럴듯한지
+- 자동차 길찾기(카카오모빌리티의 주소)가 같은 REST API 키로 되는지
+- 무료 사용량을 넘겼을 때와 키가 틀렸을 때의 실제 응답
+
+카카오 문서에서 직접 읽어 확인한 것은 있습니다(2026년 12월 20일): 키를 받는 순서와 메뉴 이름, 장소 검색·길찾기의 주소와 응답 예시, 하루 무료 사용량(장소 검색 100,000건, 자동차 길찾기 10,000건, 대중교통·도보 길찾기 각 1,000건, 지도 300,000건), 카카오맵 링크의 모양.
+
+## 11. 확인하지 못한 것
 
 - `setup.cmd` 의 "아무 키나 누르세요"에서 실제로 키를 눌러 보는 것(입력을 비워 둔 채 실행해 확인했습니다)
 - 모델 내려받기가 중간에 끊겼을 때 이어받기(내려받기 라이브러리가 지원하는 기능이지만 직접 끊어 보지는 않았습니다)
@@ -593,3 +870,7 @@ CI는 리눅스와 윈도우 두 곳에서 백엔드를 검사하고(`ruff`, `py
 - 파이썬 패키지를 전부 새로 내려받는 설치(릴리스 zip으로 확인할 때 v0.1.0은 34개 중 33개, v0.2.0은 35개 중 34개가 이 노트북의 pip 캐시에서 설치됐습니다. `nvidia-cublas` 도 v0.2.0 확인 때는 캐시에서 설치됐고, 인터넷에서 내려받은 것은 #14 때 한 번입니다. 전부 새로 받은 것은 맨 처음 설치할 때뿐입니다)
 - 위기 신호 감지와 출력 검사가 놓치는 표현이 얼마나 되는지(준비한 사례로만 확인했습니다)
 - 글자가 깨지던 문제의 근본 원인
+- 여행 계획을 실제 카카오 서버로 써 보는 것(실제 지도, 장소 검색, 길찾기. 10번의 3)
+- 내려받은 캘린더 파일(.ics)을 실제 캘린더 앱(구글·네이버·아웃룩·애플)에 넣어 보는 것(파일이 형식 규칙을 지키는지만 테스트로 확인했습니다)
+- 크롬 계열이 아닌 브라우저(파이어폭스, 사파리)와 개발 모드(`http://localhost:5173`)에서 여행 계획의 지도 칸이 열리는지
+- 카카오에 로그인해 둔 브라우저에서 지도 칸이 카카오 쿠키를 함께 보내는지
