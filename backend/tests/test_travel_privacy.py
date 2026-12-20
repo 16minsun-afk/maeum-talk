@@ -391,6 +391,25 @@ def test_map_frame_allows_only_the_kakao_map_servers(make_client, site):
     assert response.headers["x-content-type-options"] == "nosniff"
 
 
+@pytest.mark.parametrize("travel", [True, False], ids=["여행 켜짐", "여행 꺼짐"])
+@pytest.mark.parametrize("path", [MAP_FRAME_PATH, "/travel-map.js"])
+def test_browser_must_ask_the_server_before_reusing_a_map_frame_file(make_client, site, path, travel):
+    """지도 칸의 파일은 이름에 지문이 없어서, 새 버전에서도 이름이 같습니다.
+
+    브라우저가 기억해 둔 예전 지도 스크립트를 새 화면과 함께 쓰면 서로 말이 안 통할 수 있으므로,
+    이 파일들도 쓸 때마다 서버에 바뀌었는지 묻게 합니다(Cache-Control: no-cache).
+    """
+    options = {"kakao": FakeKakao(), **TRAVEL_ON} if travel else {}
+    client = make_client(static_dir=site, **options)
+    first = client.get(path)
+    assert first.status_code == 200
+    assert first.headers["cache-control"] == "no-cache"
+
+    again = client.get(path, headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304
+    assert again.headers["cache-control"] == "no-cache"
+
+
 @pytest.mark.parametrize(
     ("host", "other"),
     [
