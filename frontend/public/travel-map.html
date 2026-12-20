@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>카카오 지도</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      여행 탭의 '지도 칸'입니다. 카카오 지도 스크립트는 이 문서 안에서만 실행됩니다.
+
+      이 문서는 마음톡 화면 안에 칸(iframe)으로 들어가는데, 마음톡 화면과 '다른 주소'에서 열립니다.
+        화면이 http://localhost:8000 이면  → 이 문서는 http://127.0.0.1:8000/travel-map.html
+        화면이 http://127.0.0.1:8000 이면 → 이 문서는 http://localhost:8000/travel-map.html
+      브라우저는 주소가 다른 문서끼리 서로의 내용을 읽지 못하게 막습니다. 그래서 여기서 도는
+      스크립트(카카오 것 포함)는 바깥 화면의 내용(상담 대화 등)을 읽을 수 없습니다.
+      바깥 화면과는 "장소 이름·좌표를 받고, 눌린 장소 번호를 알려 주는" 쪽지(postMessage)만 주고받습니다.
+
+      카카오는 '등록한 주소에서 온 요청'에만 지도를 내주므로, 이 문서 주소의 앞부분(예: http://127.0.0.1:8000)만 알립니다.
+    -->
+    <meta name="referrer" content="origin" />
+    <link rel="stylesheet" href="/travel-map.css" />
+  </head>
+  <body>
+    <div id="map" aria-label="카카오 지도"></div>
+    <p id="status" role="status">지도를 불러오는 중이에요…</p>
+    <script src="/travel-map.js"></script>
+  </body>
+</html>
