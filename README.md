@@ -451,6 +451,7 @@ npm test
 | [#13](https://github.com/16minsun-afk/maeum-talk/pull/13) | `docs/release-install-check` | 릴리스 zip으로 처음부터 설치해 본 결과 |
 | [#14](https://github.com/16minsun-afk/maeum-talk/pull/14) | `feature/cuda-runtime-pip` | CUDA Toolkit 없이도 GPU로 실행 |
 | [#15](https://github.com/16minsun-afk/maeum-talk/pull/15) | `release/v0.2.0` | 버전 숫자를 0.2.0으로 올림(두 번째 릴리스 준비) |
+| [#16](https://github.com/16minsun-afk/maeum-talk/pull/16) | `docs/v0.2.0-release-record` | 두 번째 릴리스(v0.2.0) 기록과 설치 확인 결과 |
 
 브랜치 이름은 `종류/내용` 으로 지었습니다. `feature/`(새 기능), `fix/`(고침), `docs/`(문서), `ci/`·`cd/`(자동화), `release/`(새 버전 준비).
 
@@ -553,7 +554,7 @@ PR을 올리거나 `main` 에 합쳐질 때마다 깃허브의 컴퓨터에서 �
 모델이 노트북의 GPU에서 돌기 때문에 클라우드 서버에 자동으로 올리는 방식은 맞지 않습니다. 그래서 **내려받아 바로 실행하는 묶음(zip)을 자동으로 만드는 것**을 배포로 삼았습니다.
 
 - `main` 에 합쳐질 때마다: 묶음을 만들어 Actions 실행 기록의 **Artifacts**에 14일간 보관합니다.
-- 버전 태그를 올리면: 묶음을 [Releases](https://github.com/16minsun-afk/maeum-talk/releases) 에 자동으로 올립니다. 첫 릴리스 [v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0) 을 이렇게 올렸습니다.
+- 버전 태그를 올리면: 묶음을 [Releases](https://github.com/16minsun-afk/maeum-talk/releases) 에 자동으로 올립니다. [v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0) 과 [v0.2.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.2.0) 을 이렇게 올렸습니다.
 
 새 버전을 내는 방법(아래는 다음 버전이 `v0.3.0` 일 때의 예입니다):
 
@@ -628,7 +629,7 @@ gh release delete v0.3.0 --cleanup-tag
 - **글자가 깨지던 문제의 근본 원인은 밝히지 못했습니다.** 모델이 문장 중간에 화면에 보이지 않는 특수 토큰(`<audio|>`)을 고른 뒤 `nbsp`, `\n` 같은 글자가 섞여 나오는 일이 답변 80개 중 12개에서 있었습니다. 한자가 섞이는 경우도 있었습니다. 온도 같은 생성 설정과 실행 옵션을 바꿔도 없어지지 않았습니다. 특수 토큰과 한글·영문 밖의 글자를 고르지 못하게 막은 뒤로는 200개 중 0개였습니다. 모델, 4비트 양자화, 실행 라이브러리 중 무엇이 원인인지는 확인하지 못했습니다. 자세한 숫자는 [`docs/test-results.md`](docs/test-results.md)에 있습니다.
 - **이미지 설명이 항상 정확하지는 않습니다.** 이미지 속 글자는 잘 읽었지만, 단순한 그림은 다르게 묘사하기도 했습니다(해와 집을 그린 그림을 "바다와 노을"이라고 설명한 적이 있습니다).
 - **이 노트북 한 대에서만 확인했습니다.** 다른 GPU, VRAM 12GB 미만, CPU만 쓰는 실행, 파이썬 3.12 이외의 버전은 확인하지 못했습니다.
-- **CUDA Toolkit이 실제로 설치되지 않은 컴퓨터에서는 확인하지 못했습니다.** 이 노트북에는 Toolkit이 설치되어 있어서, Toolkit 폴더를 찾지 못하게 한 상태(경로에서 빼고 `CUDA_PATH` 를 지움)로 실행해 확인했습니다. 그 상태에서 글·이미지 답변이 GPU로 나왔고, 실행 중에 쓰인 파일 가운데 Toolkit 폴더의 것은 없었습니다.
+- **CUDA Toolkit이 실제로 설치되지 않은 컴퓨터에서는 확인하지 못했습니다.** 이 노트북에는 Toolkit이 설치되어 있어서, Toolkit 폴더를 찾지 못하게 한 상태(경로에서 빼고 `CUDA_PATH` 를 지움)로 실행해 확인했습니다. 그 상태에서 글·이미지 답변이 GPU로 나왔고, 실행 중에 쓰인 파일 가운데 Toolkit 폴더의 것은 없었습니다. 릴리스 `v0.2.0` 의 zip을 새 폴더에 처음부터 설치했을 때도 같았습니다.
 - **GPU 실행 패키지는 윈도우의 Visual C++ 런타임 파일(`MSVCP140.dll`, `VCOMP140.DLL`)도 씁니다.** 이 노트북에는 이미 있어서, 이 파일이 없는 컴퓨터에서 어떻게 되는지는 확인하지 못했습니다. 없다면 Microsoft의 "Visual C++ 재배포 가능 패키지"를 설치해야 할 수 있습니다.
 - **한 번에 한 사람만 씁니다.** 답변은 동시에 하나만 만듭니다. 여러 사람이 쓰는 서비스로 만든 것이 아닙니다.
 - 지난 대화의 이미지는 다시 보내지 않습니다. 모델은 방금 보낸 이미지만 봅니다.
