@@ -5,7 +5,8 @@
 - 켜져 있어도 카카오로 나가는 것은 "지역 이름 + 정해 둔 낱말"인 검색어와 좌표뿐입니다.
 - '메모'는 노트북 안의 모델만 읽습니다. 카카오로도, 로그로도, 디스크로도 가지 않습니다.
 - 키는 응답·로그·오류 어디에도 나오지 않습니다(지도 키만 여행 설정 응답에 담깁니다).
-- 카카오 지도 스크립트는 '지도 칸' 문서에서만 허용됩니다. 대화 화면의 규칙은 그대로입니다.
+- 카카오 지도 스크립트는 '지도 칸' 문서에서만 허용됩니다. 지도 칸은 대화 화면과 다른 주소에서만 열립니다.
+  대화 화면의 규칙은 '그 지도 칸을 넣을 수 있다'는 것 하나만 늘어납니다.
 """
 
 import ipaddress
@@ -19,7 +20,7 @@ from helpers import events_of, make_settings
 from travel_fakes import JS_KEY, REST_KEY, TRAVEL_ON, FakeKakao, StubKakaoServer
 
 from app.engines.fake import FakeEngine
-from app.middleware import MAP_FRAME_CONTENT_SECURITY_POLICY, MAP_FRAME_PATH
+from app.middleware import MAP_FRAME_PATH, map_frame_policy, twin_origin
 from app.travel.kakao import HttpKakaoClient, KakaoError
 from app.travel.planner import THEMES
 
@@ -303,7 +304,7 @@ def test_travel_responses_are_never_cached_by_the_browser(make_client):
 
 @pytest.mark.parametrize("origin", ["null", "https://evil.example.com", "https://dapi.kakao.com"])
 def test_travel_requests_from_elsewhere_are_refused(make_client, origin):
-    """지도 칸(샌드박스 프레임, Origin 이 'null')이나 다른 사이트는 여행 API를 부를 수 없습니다."""
+    """다른 사이트나 출처가 없는 문서(Origin 이 'null')는 여행 API를 부를 수 없습니다."""
     kakao = FakeKakao()
     client = make_client(kakao=kakao, **TRAVEL_ON)
     response = client.post("/api/travel/plan", json=PLAN, headers={"Origin": origin})
@@ -324,27 +325,47 @@ def site(tmp_path):
     return dist
 
 
-def test_main_page_rules_do_not_change_when_travel_is_on(make_client, site):
-    """여행 기능을 켜도 대화 화면은 여전히 외부 스크립트를 실행할 수 없고 외부로 보낼 수 없습니다."""
+def directives_of(policy: str) -> dict[str, str]:
+    """규칙(CSP) 한 줄을 {이름: 값} 으로 나눕니다."""
+    parts = [part.strip().split(" ", 1) for part in policy.split(";") if part.strip()]
+    return {part[0]: part[1] if len(part) > 1 else "" for part in parts}
+
+
+def test_main_page_gains_only_the_map_frame_address_when_travel_is_on(make_client, site):
+    """여행 기능을 켜도 대화 화면은 여전히 외부 스크립트를 실행할 수 없고 외부로 보낼 수 없습니다.
+
+    늘어나는 것은 하나뿐입니다: '다른 이름의 우리 서버'에 있는 지도 칸을 화면에 넣을 수 있습니다.
+    (테스트용 브라우저의 주소는 http://127.0.0.1:8000 이라서 지도 칸은 http://localhost:8000 입니다.)
+    """
     off = make_client(static_dir=site).get("/")
     on = make_client(static_dir=site, kakao=FakeKakao(), **TRAVEL_ON).get("/")
 
-    assert on.headers["content-security-policy"] == off.headers["content-security-policy"]
-    policy = on.headers["content-security-policy"]
-    assert "http:" not in policy and "https:" not in policy and "*" not in policy
+    before, after = off.headers["content-security-policy"], on.headers["content-security-policy"]
+    assert "frame-src" not in before
+    assert after == f"{before}; frame-src http://localhost:8000"
+    assert "https:" not in after and "*" not in after and "kakao" not in after
     assert on.headers["x-frame-options"] == "DENY"
     assert on.headers["referrer-policy"] == "no-referrer"
     # 지도 스크립트 파일도 대화 화면과 같은 규칙을 받습니다(지도 칸 '문서'만 다릅니다).
     script = make_client(static_dir=site, kakao=FakeKakao(), **TRAVEL_ON).get("/travel-map.js")
-    assert script.headers["content-security-policy"] == policy
+    assert script.headers["content-security-policy"] == after
+
+
+def test_pages_are_cut_off_from_windows_they_open(make_client, site):
+    """화면이 연 창·화면을 연 창과 서로 건드릴 수 없습니다(지도 칸이 새 창을 열어 조종하는 일도 막습니다)."""
+    for client in (
+        make_client(static_dir=site),
+        make_client(static_dir=site, kakao=FakeKakao(), **TRAVEL_ON),
+    ):
+        assert client.get("/").headers["cross-origin-opener-policy"] == "same-origin"
 
 
 def test_map_frame_allows_only_the_kakao_map_servers(make_client, site):
     response = make_client(static_dir=site, kakao=FakeKakao(), **TRAVEL_ON).get(MAP_FRAME_PATH)
     policy = response.headers["content-security-policy"]
 
-    assert policy == MAP_FRAME_CONTENT_SECURITY_POLICY
-    directives = dict(part.strip().split(" ", 1) for part in policy.split(";") if " " in part.strip())
+    assert policy == map_frame_policy("http://localhost:8000")
+    directives = directives_of(policy)
     assert directives["default-src"] == "'none'"
     assert directives["script-src"].split() == ["'self'", "https://dapi.kakao.com", "https://t1.kakaocdn.net"]
     assert directives["img-src"].split() == [
@@ -355,15 +376,74 @@ def test_map_frame_allows_only_the_kakao_map_servers(make_client, site):
     ]
     # 지도 칸은 스크립트로 어떤 서버에도(우리 서버 포함) 자료를 보낼 수 없습니다.
     assert directives["connect-src"] == "'none'" and directives["form-action"] == "'none'"
-    assert directives["frame-ancestors"] == "'self'"
-    assert "upgrade-insecure-requests" in policy
-    assert "http:" not in policy and "*" not in policy and "unsafe-eval" not in policy
-    hosts = {word.rstrip(";") for word in policy.split() if word.startswith("https://")}
-    assert hosts == {"https://dapi.kakao.com", "https://t1.kakaocdn.net", "https://mts.kakaocdn.net"}
-    # 우리 화면 안에만 넣을 수 있고, 카카오에는 주소 앞부분(localhost:8000)만 알립니다.
-    assert response.headers["x-frame-options"] == "SAMEORIGIN"
+    assert "upgrade-insecure-requests" in directives
+    assert "*" not in policy and "unsafe-eval" not in policy
+    hosts = {word for value in directives.values() for word in value.split() if "://" in word}
+    assert hosts == {
+        "https://dapi.kakao.com",
+        "https://t1.kakaocdn.net",
+        "https://mts.kakaocdn.net",
+        "http://localhost:8000",  # 이 문서를 칸으로 넣을 수 있는 우리 화면(frame-ancestors)
+    }
+    # 카카오에는 주소 앞부분(예: http://127.0.0.1:8000)만 알립니다.
     assert response.headers["referrer-policy"] == "origin"
     assert response.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize(
+    ("host", "other"),
+    [
+        ("localhost:8000", "http://127.0.0.1:8000"),
+        ("127.0.0.1:8000", "http://localhost:8000"),
+        ("LOCALHOST:8000", "http://127.0.0.1:8000"),
+    ],
+)
+def test_map_frame_and_page_must_live_at_different_addresses(make_client, site, host, other):
+    """지도 칸은 '다른 이름의 우리 화면' 안에만 들어갑니다. 같은 주소의 화면에는 넣을 수 없습니다.
+
+    주소가 다르면 브라우저가 서로의 내용을 읽지 못하게 막습니다. 그래서 카카오 지도 스크립트는
+    상담 대화가 있는 화면을 들여다볼 수 없습니다.
+    """
+    client = make_client(static_dir=site, kakao=FakeKakao(), **TRAVEL_ON)
+    frame = client.get(MAP_FRAME_PATH, headers={"Host": host})
+    page = client.get("/", headers={"Host": host})
+
+    assert directives_of(frame.headers["content-security-policy"])["frame-ancestors"] == other
+    assert directives_of(page.headers["content-security-policy"])["frame-src"] == other
+    # X-Frame-Options 로는 '다른 주소 하나만 허용'을 적을 수 없어서, 지도 칸에는 붙이지 않습니다.
+    assert "x-frame-options" not in frame.headers
+    assert "'self'" not in directives_of(frame.headers["content-security-policy"])["frame-ancestors"]
+
+
+def test_map_frame_cannot_be_used_from_an_address_without_a_twin(make_client, site):
+    """localhost·127.0.0.1 이 아닌 이름([::1])으로 열면, 지도 칸을 따로 떼어 놓을 주소가 없어서 넣지 못합니다."""
+    client = make_client(static_dir=site, kakao=FakeKakao(), **TRAVEL_ON)
+    frame = client.get(MAP_FRAME_PATH, headers={"Host": "[::1]:8000"})
+    page = client.get("/", headers={"Host": "[::1]:8000"})
+
+    assert directives_of(frame.headers["content-security-policy"])["frame-ancestors"] == "'none'"
+    assert "frame-src" not in page.headers["content-security-policy"]
+
+
+@pytest.mark.parametrize(
+    ("scheme", "host", "expected"),
+    [
+        ("http", "localhost:8000", "http://127.0.0.1:8000"),
+        ("http", "127.0.0.1:8000", "http://localhost:8000"),
+        ("http", "localhost:5173", "http://127.0.0.1:5173"),
+        ("https", "localhost", "https://127.0.0.1"),
+        ("http", " LocalHost:8000 ", "http://127.0.0.1:8000"),
+        ("http", "[::1]:8000", None),
+        ("http", "example.com", None),
+        ("http", "localhost:80; script-src *", None),
+        ("http", "localhost:", "http://127.0.0.1"),
+        ("javascript", "localhost:8000", None),
+        ("http", "", None),
+        ("http", None, None),
+    ],
+)
+def test_twin_origin(scheme, host, expected):
+    assert twin_origin(scheme, host) == expected
 
 
 def test_map_frame_gets_the_strict_rules_when_travel_is_off(make_client, site):
@@ -372,3 +452,4 @@ def test_map_frame_gets_the_strict_rules_when_travel_is_off(make_client, site):
     assert frame.headers["content-security-policy"] == page.headers["content-security-policy"]
     assert frame.headers["x-frame-options"] == "DENY"
     assert frame.headers["referrer-policy"] == "no-referrer"
+    assert "frame-src" not in page.headers["content-security-policy"]

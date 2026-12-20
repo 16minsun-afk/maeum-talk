@@ -287,6 +287,16 @@ def test_overview_drops_sentences_with_facts_we_cannot_check(travel):
     assert "".join(event["text"] for event in events if event["type"] == "delta").strip() == overview
 
 
+def test_overview_keeps_sentences_that_name_a_place_with_digits(travel):
+    # 실제 모델로 확인하다 찾은 문제: 이름에 숫자가 든 장소("…식당1-1")를 말하면 문장이 통째로 빠졌습니다.
+    reply = "1일차는 연습식당1-1에서 점심을 먹어요. 연습식당1-1은 9시에 문을 열어요. 편하게 다녀오세요."
+    client, _, _ = travel(engine=FakeEngine(replies=["1, 2, 3", reply]))
+    events = make_plan(client, days=1)
+
+    assert "연습식당1-1" in [stop["name"] for stop in plan_of(events)["days"][0]["stops"]]
+    assert events[-1]["overview"] == "1일차는 연습식당1-1에서 점심을 먹어요. 편하게 다녀오세요."
+
+
 def test_overview_goes_through_the_same_output_guard_as_counselling(travel):
     reply = "천천히 걷는 일정이에요. 멀미가 나면 수면제를 드시면 도움이 될 거예요. 편하게 다녀오세요."
     client, _, _ = travel(engine=FakeEngine(replies=["1, 2, 3", reply]))

@@ -367,3 +367,41 @@ def test_sentences_with_facts_we_cannot_check_are_caught(sentence):
 )
 def test_plain_sentences_about_the_course_pass(sentence):
     assert not is_unverified_claim(sentence)
+
+
+@pytest.mark.parametrize(
+    ("sentence", "names"),
+    [
+        ("1일차는 연습식당7-1에서 점심을 먹어요.", ["연습식당7-1"]),
+        ("연습빌딩63을 보고 연습거리 1930으로 걸어가요.", ["연습빌딩63", "연습거리 1930"]),
+        # 띄어쓰기가 달라도 같은 이름으로 봅니다.
+        ("더베이101에서 바다를 봐요.", ["더베이 101"]),
+        ("더베이 101에서 바다를 봐요.", ["더베이101"]),
+        # 이름에 '무료', '오픈' 같은 낱말이 들어 있는 가게
+        ("무료슈퍼에 들렀다가 오픈키친에서 저녁을 먹어요.", ["무료슈퍼", "오픈키친"]),
+        # 긴 이름이 짧은 이름에 잘리지 않습니다.
+        ("연습식당 2호점에서 먹어요.", ["연습식당", "연습식당 2호점"]),
+    ],
+)
+def test_numbers_and_words_inside_place_names_are_not_facts(sentence, names):
+    assert not is_unverified_claim(sentence, names)
+    # 이름을 알려 주지 않으면 예전처럼 걸러 냅니다(숫자나 낱말이 정보인지 이름인지 알 수 없으므로).
+    assert is_unverified_claim(sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "연습식당7-1은 9시에 문을 열어요.",
+        "연습식당7-1의 입장료는 무료예요.",
+        "무료슈퍼는 주차가 무료예요.",
+        "연습식당7-1에서 30분쯤 기다려요.",
+        "연습식당7-10000원이면 충분해요.",
+    ],
+)
+def test_facts_next_to_a_place_name_are_still_caught(sentence):
+    assert is_unverified_claim(sentence, ["연습식당7-1", "무료슈퍼"])
+
+
+def test_empty_or_one_letter_names_do_not_hide_anything():
+    assert is_unverified_claim("9시에 문을 열어요.", ["", " ", "9"])

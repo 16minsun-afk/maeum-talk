@@ -203,6 +203,7 @@ def write_overview(
     if not _fits(runtime, OVERVIEW_SYSTEM_PROMPT, message, _OVERVIEW_MAX_TOKENS):
         return
     guard = OutputGuard()  # 상담 대화와 같은 출력 검사(진단·약 조언·전문가 사칭)
+    names = [stop.place.name for stops in days for stop in stops]
     sent = 0
 
     def passed(sentences: list[str]) -> Iterator[str]:
@@ -210,7 +211,8 @@ def write_overview(
         for sentence in sentences:
             if sent >= _OVERVIEW_MAX_SENTENCES or NOTICE in sentence:
                 continue
-            if is_unverified_claim(sentence):  # 영업시간·요금처럼 확인할 수 없는 말은 뺍니다.
+            # 영업시간·요금처럼 확인할 수 없는 말은 뺍니다(장소 이름에 든 숫자는 이름으로 봅니다).
+            if is_unverified_claim(sentence, names):
                 continue
             sent += 1
             yield sentence

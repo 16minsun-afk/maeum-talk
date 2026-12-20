@@ -123,8 +123,24 @@ def build_overview_message(
     return "\n".join(lines)
 
 
-def is_unverified_claim(sentence: str) -> bool:
-    """확인할 수 없는 정보(영업시간·요금 등)를 말하는 문장인지 봅니다. 그런 문장은 화면에 내보내지 않습니다."""
-    if _UNVERIFIED_WORDS.search(sentence):
+def _name_pattern(names: Sequence[str]) -> re.Pattern[str] | None:
+    """일정표의 장소 이름들을 찾는 식. 띄어쓰기가 조금 달라도("더베이 101" / "더베이101") 같은 이름으로 봅니다."""
+    compact = {"".join(name.split()) for name in names}
+    # 긴 이름부터 찾아야 "연습식당 2호점" 이 "연습식당" 으로 잘리지 않습니다.
+    ordered = sorted((name for name in compact if len(name) >= 2), key=len, reverse=True)
+    if not ordered:
+        return None
+    return re.compile("|".join(r"\s*".join(re.escape(char) for char in name) for name in ordered))
+
+
+def is_unverified_claim(sentence: str, place_names: Sequence[str] = ()) -> bool:
+    """확인할 수 없는 정보(영업시간·요금 등)를 말하는 문장인지 봅니다. 그런 문장은 화면에 내보내지 않습니다.
+
+    place_names: 일정표에 있는 장소 이름들. 이름 자체에 들어 있는 숫자나 낱말("○○식당 2호점",
+                 "무료슈퍼")은 정보가 아니라 이름이므로, 이름을 먼저 지우고 나머지 글만 검사합니다.
+    """
+    pattern = _name_pattern(place_names)
+    rest = pattern.sub(" ", sentence) if pattern else sentence
+    if _UNVERIFIED_WORDS.search(rest):
         return True
-    return bool(_NUMBER.search(_ALLOWED_NUMBER.sub("", sentence)))
+    return bool(_NUMBER.search(_ALLOWED_NUMBER.sub("", rest)))
