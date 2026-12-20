@@ -40,6 +40,8 @@ CAR_PATH = "/v1/directions"
 MAX_POINTS_PER_ROUTE = 7
 # 응답이 지나치게 크면 읽다가 그만둡니다.
 _MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+# 연결 문제(응답을 받지 못함)일 때 같은 요청을 보내 보는 횟수. 처음 1번 + 다시 1번
+_NETWORK_TRIES = 2
 # 지도에 그릴 선은 구간마다 이만큼의 점이면 충분합니다.
 _MAX_PATH_POINTS = 240
 
@@ -104,9 +106,11 @@ class Leg:
     path: list[Point]
     # True면 카카오 길찾기가 아니라 직선거리로 어림한 값입니다.
     estimated: bool = False
-    # 대중교통일 때의 설명(예: "버스·지하철, 환승 1회")
+    # 대중교통일 때의 설명(예: "버스·지하철, 환승 1회"). 그 가운데 걸어가는 구간은 "도보"
     detail: str = ""
+    # 대중교통 요금(원). 타는 버스에 따라 요금이 다르면 fare 가 가장 싼 값, fare_max 가 가장 비싼 값입니다.
     fare: int | None = None
+    fare_max: int | None = None
 
 
 class KakaoClient(Protocol):
@@ -266,6 +270,9 @@ def _path_of_steps(steps) -> list[Point]:
 def parse_walk(data, legs_expected: int) -> list[Leg]:
     if not isinstance(data, dict):
         raise KakaoError("bad_response")
+    if data.get("status") == "SAME_POINT" and legs_expected == 1:
+        # 카카오가 "출발지와 도착지가 같은 자리"라고 알려 준 경우: 이동이 없는 구간입니다.
+        return [Leg(distance_m=0, duration_s=0, path=[])]
     if data.get("status") != "OK":
         raise KakaoError("no_route" if isinstance(data.get("status"), str) else "bad_response")
     route = data.get("route")
@@ -290,6 +297,23 @@ def parse_walk(data, legs_expected: int) -> list[Leg]:
 _TRANSIT_LABELS = {"BUS": "버스", "SUBWAY": "지하철", "BUS_AND_SUBWAY": "버스·지하철"}
 
 
+def _fare_range(fare) -> tuple[int | None, int | None]:
+    """요금을 (가장 싼 값, 가장 비싼 값)으로 읽습니다. 값이 하나뿐이면 뒤쪽은 None 입니다.
+
+    카카오는 요금을 {"value": 2100} 으로 주거나, 타는 버스에 따라 요금이 다르면
+    {"min": 1550, "max": 2100} 으로 줍니다(2026-12-20 실제 응답에서 확인).
+    """
+    if not isinstance(fare, dict):
+        return None, None
+    value = _whole(fare.get("value")) or None
+    if value is not None:
+        return value, None
+    low, high = _whole(fare.get("min")) or None, _whole(fare.get("max")) or None
+    if low is None:
+        return high, None
+    return low, high if high is not None and high > low else None
+
+
 def parse_transit(data) -> Leg:
     if not isinstance(data, dict):
         raise KakaoError("bad_response")
@@ -305,16 +329,14 @@ def parse_transit(data) -> Leg:
     label = _TRANSIT_LABELS.get(props.get("type"), "대중교통")
     transfers = _whole(props.get("transfers"))
     detail = f"{label}, 환승 {transfers}회" if transfers else label
-    fare = props.get("fare")
-    fare_value = (
-        _whole(fare.get("value")) if isinstance(fare, dict) and fare.get("value") is not None else None
-    )
+    fare, fare_max = _fare_range(props.get("fare"))
     return Leg(
         distance_m=_whole(props.get("totalDistance")),
         duration_s=_whole(props.get("totalTime")),
         path=_thin(_path_of_steps(route.get("steps"))),
         detail=detail,
-        fare=fare_value or None,
+        fare=fare,
+        fare_max=fare_max,
     )
 
 
@@ -342,15 +364,20 @@ class HttpKakaoClient:
         # 다른 주소로 넘어갈 때는 따라붙지 않는 방식으로 키를 싣습니다.
         request.add_unredirected_header("Authorization", self._authorization)
         request.add_unredirected_header("Accept", "application/json")
-        self.calls += 1
-        try:
-            with self._open(request, timeout=self._timeout) as response:
-                raw = response.read(_MAX_RESPONSE_BYTES + 1)
-        except urllib.error.HTTPError as exc:
-            # 오류 객체에는 요청 주소(검색어 포함)가 들어 있으므로 이어 붙이지 않고(from None) 종류만 알립니다.
-            raise KakaoError(_code_for_status(exc.code, _error_code_in(exc))) from None
-        except Exception:
-            raise KakaoError("network") from None
+        raw = b""
+        for attempt in range(_NETWORK_TRIES):
+            self.calls += 1
+            try:
+                with self._open(request, timeout=self._timeout) as response:
+                    raw = response.read(_MAX_RESPONSE_BYTES + 1)
+                break
+            except urllib.error.HTTPError as exc:
+                # 오류 객체에는 요청 주소(검색어 포함)가 들어 있으므로 이어 붙이지 않고(from None) 종류만 알립니다.
+                raise KakaoError(_code_for_status(exc.code, _error_code_in(exc))) from None
+            except Exception:
+                # 연결이 잠깐 끊긴 것일 수 있어 한 번만 다시 묻습니다(카카오가 답한 오류는 다시 묻지 않습니다).
+                if attempt + 1 == _NETWORK_TRIES:
+                    raise KakaoError("network") from None
         if len(raw) > _MAX_RESPONSE_BYTES:
             raise KakaoError("bad_response")
         try:

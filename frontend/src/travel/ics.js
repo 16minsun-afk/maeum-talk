@@ -78,7 +78,10 @@ export function distanceText(meters) {
 }
 
 function legText(leg, mode) {
-  const parts = [`${MODE_LABELS[mode] ?? '이동'} 약 ${leg.minutes}분`, distanceText(leg.distance_m)]
+  if (leg.minutes === 0) return '바로 옆'
+  // 대중교통은 카카오가 알려 준 말(예: "버스, 환승 1회", 걸어가는 구간은 "도보")을 씁니다.
+  const how = leg.detail || MODE_LABELS[mode] || '이동'
+  const parts = [`${how} 약 ${leg.minutes}분`, distanceText(leg.distance_m)]
   if (leg.estimated) parts.push('직선거리로 어림한 값')
   return parts.join(' · ')
 }

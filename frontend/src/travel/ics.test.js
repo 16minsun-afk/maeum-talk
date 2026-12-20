@@ -133,6 +133,25 @@ describe('캘린더 파일 만들기', () => {
     expect(second).toContain('다음 장소(동백숲길)까지: 자동차 약 15분 · 6.0km · 직선거리로 어림한 값')
   })
 
+  it('대중교통은 카카오가 알려 준 말(버스·환승, 도보)로 이동을 적고, 바로 옆이면 그렇게 적는다', () => {
+    const plan = samplePlan({ mode: 'transit' })
+    Object.assign(plan.days[0].legs[0], { detail: '버스, 환승 1회' })
+    Object.assign(plan.days[0].legs[1], { detail: '도보', estimated: false })
+    Object.assign(plan.days[1].legs[0], { minutes: 0, distance_m: 0 })
+    const descriptions = unfold(build(plan)).filter((line) => line.startsWith('DESCRIPTION:'))
+
+    expect(descriptions[0]).toContain('다음 장소(바다식당)까지: 버스\\, 환승 1회 약 10분 · 4.0km')
+    expect(descriptions[1]).toContain('다음 장소(동백숲길)까지: 도보 약 15분 · 6.0km')
+    expect(descriptions[1]).not.toContain('어림')
+    expect(descriptions[3]).toContain('다음 장소(옛날시장)까지: 바로 옆')
+    expect(descriptions[3]).not.toContain('약 0분')
+  })
+
+  it('카카오가 알려 준 말이 없는 대중교통 구간은 대중교통이라고 적는다', () => {
+    const descriptions = unfold(build(samplePlan({ mode: 'transit' }))).filter((line) => line.startsWith('DESCRIPTION:'))
+    expect(descriptions[0]).toContain('다음 장소(바다식당)까지: 대중교통 약 10분 · 4.0km')
+  })
+
   it('모든 일정에 "영업시간·요금은 직접 확인"이라는 주의를 넣는다', () => {
     const descriptions = unfold(build()).filter((line) => line.startsWith('DESCRIPTION:'))
     expect(descriptions).toHaveLength(5)

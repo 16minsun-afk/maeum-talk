@@ -36,7 +36,9 @@
   var bounds = null
   var lastView = null
   var lastFocus = null
-  var lastSize = 0
+  var lastShape = '' // 지도 칸의 크기("너비x높이"). 보이지 않을 때는 ''
+  // 사용자가 지도를 직접 움직였거나(끌기·확대) 목록에서 장소를 골라 그 자리를 보고 있는지
+  var adjusted = false
 
   function tell(type, extra) {
     var message = { type: PREFIX + type }
@@ -90,7 +92,7 @@
           fail('map')
           return
         }
-        lastSize = sizeOf()
+        lastShape = shapeOf()
         statusElement.hidden = true
         tell('ready')
         if (lastView) draw(lastView)
@@ -105,8 +107,10 @@
     pins = {}
   }
 
+  // 그날 코스가 한눈에 들어오게 맞춥니다.
   function fit() {
     if (map && bounds) map.setBounds(bounds, 48, 48, 48, 48)
+    adjusted = false
   }
 
   function draw(view) {
@@ -195,7 +199,10 @@
     if (!pin || !map || !lastView) return
     pin.classList.add('pin--focus')
     var target = lastView.days[day] && lastView.days[day].stops[stop]
-    if (move && target && finite(target.x) && finite(target.y)) map.panTo(latLng(target.x, target.y))
+    if (move && target && finite(target.x) && finite(target.y)) {
+      map.panTo(latLng(target.x, target.y))
+      adjusted = true
+    }
   }
 
   window.addEventListener('message', function (event) {
@@ -211,19 +218,33 @@
     } else if (type === 'focus' && finite(data.day) && finite(data.stop)) focus(data.day, data.stop, true)
   })
 
-  function sizeOf() {
-    return mapElement.clientWidth * mapElement.clientHeight
+  function shapeOf() {
+    var width = mapElement.clientWidth
+    var height = mapElement.clientHeight
+    return width > 0 && height > 0 ? width + 'x' + height : ''
   }
 
-  // 다른 탭을 보다가 돌아오면 칸의 크기가 0에서 다시 커집니다. 그때 지도를 다시 맞춥니다.
-  // (창 크기가 바뀌는 보통의 경우는 카카오 지도가 스스로 맞춥니다.)
+  // 사용자가 지도를 직접 만졌는지 적어 둡니다(번호 동그라미를 누른 것은 빼고).
+  function touched(event) {
+    var target = event.target
+    if (target && typeof target.closest === 'function' && target.closest('.pin')) return
+    adjusted = true
+  }
+  mapElement.addEventListener('pointerdown', touched, true)
+  mapElement.addEventListener('wheel', touched, { capture: true, passive: true })
+
+  // 지도 칸의 크기가 바뀌면 코스가 다시 한눈에 들어오게 맞춥니다.
+  // - 다른 탭을 보다가 돌아오면 칸의 크기가 0에서 다시 커집니다.
+  // - 창 크기를 바꾸면 카카오 지도는 크기만 스스로 맞추고, 보이는 자리는 왼쪽 위에 붙은 채로 둡니다.
+  //   그래서 코스가 한쪽으로 쏠리거나 칸 밖으로 밀립니다(2026-12-20 실제 지도에서 확인).
+  // 사용자가 지도를 직접 움직여 보던 중이면 그 자리를 건드리지 않습니다.
   window.addEventListener('resize', function () {
-    var size = sizeOf()
-    if (map && size > 0 && lastSize === 0) {
+    var shape = shapeOf()
+    if (map && shape && shape !== lastShape && (!lastShape || !adjusted)) {
       map.relayout()
       fit()
     }
-    lastSize = size
+    lastShape = shape
   })
 
   // 준비됐다고 알립니다. 바깥 화면이 이 쪽지를 받고 지도 키를 보내 줍니다.

@@ -588,6 +588,24 @@ describe('여행 계획 보기', () => {
     )
   })
 
+  it('버스마다 요금이 다르면 요금을 범위로 보여 주고, 걸어가는 구간은 도보라고 적는다', async () => {
+    const plan = samplePlan({ mode: 'transit', routes: { estimated: false, problem: null } })
+    Object.assign(plan.days[0].legs[0], { detail: '버스', fare: 1550, fare_max: 2100 })
+    Object.assign(plan.days[0].legs[1], { detail: '도보', estimated: false, fare: null, fare_max: null })
+    Object.assign(plan.days[1].legs[0], { detail: '지하철', fare: 1600, fare_max: null })
+    await withPlan({ plan })
+
+    const items = within(screen.getByRole('list', { name: '1일차 일정' })).getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('버스 약 10분 · 4.0km · 요금 1,550~2,100원(카카오 기준)')
+    expect(items[1]).toHaveTextContent('도보 약 15분 · 6.0km')
+    expect(items[1]).not.toHaveTextContent('요금')
+    expect(screen.queryByText('어림값')).toBeNull()
+
+    await userEvent.click(screen.getByRole('tab', { name: /2일차/ }))
+    const second = within(screen.getByRole('list', { name: '2일차 일정' })).getAllByRole('listitem')
+    expect(second[0]).toHaveTextContent('지하철 약 15분 · 6.0km · 요금 1,600원(카카오 기준)')
+  })
+
   it('새 계획을 만들면 앞의 계획은 지워진다', async () => {
     const second = samplePlan({ region: { query: '강릉', recognized: null } })
     const replies = [planReply(), planReply(second, '')]

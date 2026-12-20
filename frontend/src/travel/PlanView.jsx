@@ -6,6 +6,7 @@ import {
   clockLabel,
   dateLabel,
   distanceLabel,
+  fareLabel,
   KIND_LABELS,
   MODE_LABELS,
   ROUTE_NOTES,
@@ -28,6 +29,7 @@ function OutLink({ href, children, ...rest }) {
 // 다음 장소까지의 이동
 function LegLine({ leg, mode, from, to, withLink }) {
   const url = withLink ? directionsUrl(mode, [from, to]) : null
+  const fare = fareLabel(leg)
   return (
     <p className="leg">
       <span className="leg__arrow" aria-hidden="true">
@@ -37,7 +39,7 @@ function LegLine({ leg, mode, from, to, withLink }) {
         {leg.minutes === 0
           ? '바로 옆이에요'
           : `${leg.detail || MODE_LABELS[mode]} 약 ${leg.minutes}분 · ${distanceLabel(leg.distance_m)}`}
-        {leg.fare ? ` · 요금 ${leg.fare.toLocaleString('ko-KR')}원(카카오 기준)` : ''}
+        {fare ? ` · ${fare}` : ''}
       </span>
       {leg.estimated && <span className="tag tag--warn">어림값</span>}
       {url && (
