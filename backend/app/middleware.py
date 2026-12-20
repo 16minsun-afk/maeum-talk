@@ -3,9 +3,17 @@
 상담 내용은 민감하므로 "이 컴퓨터의 이 화면에서 온 요청"만 받도록 좁혀 둡니다.
 
 - LocalOnlyMiddleware       : 다른 웹사이트가 사용자의 브라우저를 이용해 이 서버를 몰래 부르지 못하게 합니다.
-- SecurityHeadersMiddleware : 브라우저가 응답을 디스크에 저장(캐시)하지 않게 하고, 화면이 외부로
-                              자료를 보내지 못하게 하는 머리말(헤더)을 붙입니다.
+- SecurityHeadersMiddleware : 대화가 담긴 API 응답은 브라우저가 디스크에 저장(캐시)하지 않게 하고,
+                              화면 파일은 쓸 때마다 서버에 "바뀌었나요?" 하고 묻게 합니다.
+                              또 화면이 외부로 자료를 보내지 못하게 하는 머리말(헤더)을 붙입니다.
                               여행 기능이 켜져 있으면 '지도 칸' 문서 하나에만 카카오 지도 서버를 허용합니다.
+
+화면 파일은 브라우저가 기억해 둔 것을 '묻지도 않고' 쓰지 못하게 합니다
+    아무 말도 안 붙이면 브라우저는 "오래 안 바뀐 파일이니 당분간도 안 바뀌겠지" 하고 짐작해서, 한동안
+    서버에 묻지 않고 기억해 둔 파일을 그대로 씁니다(보통 만든 지 열흘 된 파일이면 하루쯤). 그러면 새 버전으로
+    바꾼 뒤에도 예전 화면이 보입니다. 그래서 화면 파일에는 `Cache-Control: no-cache` 를 붙입니다.
+    "저장해 두어도 되지만, 쓰기 전에 꼭 서버에 확인하라"는 뜻입니다. 파일이 그대로면 서버는 내용 없이
+    304("그대로예요")만 답하므로 느려지지 않습니다.
 
 지도 칸은 상담 화면과 '다른 주소'에서 엽니다
     카카오 지도 스크립트는 다른 회사가 만든 코드입니다. 브라우저는 주소(출처)가 다른 문서끼리는 서로의
@@ -45,6 +53,13 @@ _MAP_FRAME_RULES = (
     "style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; "
     "form-action 'none'; frame-ancestors {parent}; upgrade-insecure-requests"
 )
+
+# 브라우저가 응답을 기억해 두는 방법(Cache-Control).
+# - API 응답   : 대화가 담기므로 아예 저장하지 않습니다.
+# - 그 밖(화면) : 저장은 하되, 쓸 때마다 서버에 바뀌었는지 묻습니다. 이름에 지문이 든 파일(assets/…)도
+#                 같은 규칙입니다. 같은 컴퓨터 안의 서버라 묻는 데 드는 시간은 거의 없습니다.
+_API_CACHE = "no-store"
+_PAGE_CACHE = "no-cache"
 
 # 같은 컴퓨터를 가리키는 두 이름. 화면과 지도 칸이 서로 다른 이름을 씁니다.
 _TWIN_HOSTS = {"localhost": "127.0.0.1", "127.0.0.1": "localhost"}
@@ -167,6 +182,9 @@ class SecurityHeadersMiddleware:
                         headers.append((name, value.encode("latin-1")))
 
                 add(b"x-content-type-options", "nosniff")
+                # 대화가 담긴 응답은 브라우저가 저장하지 않게, 화면 파일은 쓸 때마다 서버에 확인하게 합니다.
+                # (지도 칸 문서와 "그대로예요"(304) 응답에도 붙습니다.)
+                add(b"cache-control", _API_CACHE if is_api else _PAGE_CACHE)
                 if is_map_frame:
                     # 카카오는 지도 키를 '등록한 주소에서 온 요청'에만 내줍니다. 그래서 지도 칸에서는
                     # 주소의 앞부분(http://127.0.0.1:8000)만 알려 줍니다. 경로나 사용자의 글은 담기지 않습니다.
@@ -179,10 +197,7 @@ class SecurityHeadersMiddleware:
                     return
                 add(b"referrer-policy", "no-referrer")
                 add(b"x-frame-options", "DENY")
-                if is_api:
-                    # 대화가 담긴 응답을 브라우저가 디스크에 저장하지 않게 합니다.
-                    add(b"cache-control", "no-store")
-                else:
+                if not is_api:
                     add(b"content-security-policy", page_policy(twin))
                     # 이 화면이 연 창, 이 화면을 연 창과 서로의 내용을 건드릴 수 없게 떼어 놓습니다.
                     # (지도 칸이 새 창을 열어도 그 창을 조종할 수 없습니다.)
