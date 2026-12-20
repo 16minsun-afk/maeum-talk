@@ -148,7 +148,8 @@ def test_only_region_fixed_words_and_coordinates_go_to_kakao(real_client_app, st
                 assert params["query"] in {"맛집", "카페"}
             else:  # 명소 찾기: 지역 이름 + 정해 둔 낱말
                 assert words[0] == REGION_MARK and words[1] in FIXED_WORDS and len(words) == 2
-            assert set(params) <= {"query", "size", "category_group_code", "x", "y", "radius"}
+            assert set(params) <= {"query", "size", "category_group_code", "x", "y", "radius", "page"}
+            assert params.get("page", "2").isdigit(), "쪽 번호는 숫자뿐입니다"
         else:  # 길찾기: 좌표뿐
             for value in params.values():
                 assert all(char in "0123456789.,|-RECOMMEND" for char in value), value

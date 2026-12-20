@@ -4,10 +4,11 @@ import datetime as dt
 
 import pytest
 from helpers import events_of, types_of
-from travel_fakes import ATTRACTIONS, EAST, JS_KEY, REST_KEY, TRAVEL_ON, FakeKakao
+from travel_fakes import ATTRACTIONS, EAST, JS_KEY, REST_KEY, TRAVEL_ON, FakeKakao, row_of_spots
 
 from app.engines.fake import FakeEngine
 from app.travel.kakao import KakaoError
+from app.travel.planner import distance_m
 from app.travel.prompts import OVERVIEW_SYSTEM_PROMPT, SELECT_SYSTEM_PROMPT
 
 PLAN = {
@@ -252,11 +253,180 @@ def test_trip_is_shortened_when_there_are_too_few_places(travel):
 
 
 def test_transit_plan_shows_fare_and_transfers(travel):
-    client, kakao, _ = travel()
+    # 3km씩 떨어진 세 곳(걸어가기에는 먼 거리라 구간마다 대중교통을 탑니다)
+    client, kakao, _ = travel(kakao=FakeKakao(places=row_of_spots("역", (129.0, 35.1), 3000, 3)))
     plan = plan_of(make_plan(client, days=1, mode="transit"))
     leg = plan["days"][0]["legs"][0]
     assert (leg["detail"], leg["fare"]) == ("버스, 환승 1회", 1550)
     assert len(kakao.of("transit")) == len(plan["days"][0]["stops"]) - 1
+
+
+# ── 도보·대중교통: 하루에 들르는 곳이 서로 가깝게 ─────────────
+
+
+def attractions_of(day: dict) -> list[dict]:
+    return [stop for stop in day["stops"] if stop["kind"] == "attraction"]
+
+
+def widest_m(stops: list[dict]) -> float:
+    """장소들 가운데 가장 먼 두 곳 사이의 직선거리(미터)"""
+    return max(distance_m((a["x"], a["y"]), (b["x"], b["y"])) for a in stops for b in stops)
+
+
+def test_walking_plan_keeps_a_day_within_one_neighbourhood(travel):
+    """2026-12-20 실제 카카오로 본 일: 강릉 당일치기 도보 계획의 세 구간이 11.3km·7.4km·15.5km였습니다.
+
+    연습용 후보는 검색 순서대로 세 곳을 고르면 서로 다른 세 동네(6~20km)입니다. 자동차 여행은 그대로 두고,
+    걸어서 다니는 여행은 한 동네 안의 곳들로 바꿔 골라야 합니다.
+    """
+    client, _, _ = travel()
+
+    by_car = plan_of(make_plan(client, days=1, mode="car"))
+    assert {stop["id"][0] for stop in attractions_of(by_car["days"][0])} == {"1", "2", "3"}
+    assert by_car["nearby"] is False
+
+    on_foot = plan_of(make_plan(client, days=1, mode="walk"))
+    day = on_foot["days"][0]
+    assert {stop["id"] for stop in attractions_of(day)} == {place.id for place in EAST}
+    assert on_foot["nearby"] is True
+    assert widest_m(day["stops"]) < 2600, "식사 자리까지 넣어도 한 동네 안이어야 합니다"
+    assert max(leg["distance_m"] for leg in day["legs"]) < 2600
+    assert day["stops"][-1]["leave"] < "18:00"
+
+
+@pytest.mark.parametrize("mode", ["walk", "transit"])
+def test_every_day_of_a_walking_or_transit_trip_stays_in_one_neighbourhood(travel, mode):
+    client, _, _ = travel()
+    plan = plan_of(make_plan(client, days=3, mode=mode))
+
+    assert plan["nearby"] is True
+    for day in plan["days"]:
+        assert len({stop["id"][0] for stop in attractions_of(day)}) == 1
+        assert widest_m(attractions_of(day)) <= 2500
+    visited = [stop["id"] for day in plan["days"] for stop in attractions_of(day)]
+    assert sorted(visited) == sorted(KNOWN_IDS), "같은 곳을 두 번 넣지 않습니다"
+
+
+# 먼 동네(서쪽 40km쯤)에 400m 간격으로 놓은 후보 아홉 곳. 후보가 모두 18곳이 되어, 넉넉히 고르게 할 여지가 생깁니다.
+FAR_TOWN = row_of_spots("먼", (128.60, 35.10), 400, 9)
+
+
+def test_walking_plan_asks_the_model_for_spare_places_and_keeps_the_close_ones(travel):
+    """가까운 묶음을 만들 여지를 두려고, 걷는 여행에서는 필요한 수의 두 배를 고르게 합니다.
+
+    먼 동네의 후보들은 서로 더 촘촘하지만(400m) 모델이 하나도 고르지 않았으므로, 모델이 고른 곳들로 하루를 짭니다.
+    """
+    engine = FakeEngine(replies=["2, 5, 8, 4, 1, 9", "소개글입니다."], record=True)
+    client, _, _ = travel(kakao=FakeKakao(places=[*ATTRACTIONS, *FAR_TOWN]), engine=engine)
+    plan = plan_of(make_plan(client, days=1, mode="walk"))
+
+    select_call = engine.calls[0]
+    assert "위 목록에서 6곳의 번호를 골라" in select_call["turns"][0].text
+    # 모델이 먼저 고른 2·5·8번은 원도심의 세 곳입니다(서로 2km 안).
+    assert {stop["id"] for stop in attractions_of(plan["days"][0])} == {"201", "202", "203"}
+    assert plan["selection"] == {"by": "model", "reason": None}
+    # 모델이 골랐지만 멀어서 뺀 곳(4·1·9번)을 '더 볼 만한 곳' 맨 앞에 둡니다.
+    assert [place["id"] for place in plan["extras"]][:5] == ["102", "101", "303", "301", "302"]
+
+
+@pytest.mark.parametrize(
+    ("days", "pace", "asked"),
+    [
+        (1, "relaxed", 4),  # 2곳이 필요 → 두 배인 4곳
+        (1, "normal", 4),  # 3곳이 필요 → 두 배는 6곳이지만 후보 9곳의 절반인 4곳까지만
+        (1, "packed", 4),  # 4곳이 필요 → 후보의 절반(4곳)과 같으므로 필요한 만큼만
+        (2, "normal", 6),  # 6곳이 필요 → 이미 후보의 절반을 넘으므로 필요한 만큼만
+    ],
+)
+def test_the_model_is_never_asked_to_pick_more_than_half_of_the_candidates(travel, days, pace, asked):
+    """2026-12-20 실제 모델로 본 일: 후보 15곳에서 14곳을 고르라고 하면 6~7개만 답해서 답을 못 쓰게 됐습니다."""
+    engine = FakeEngine(record=True)
+    client, _, _ = travel(engine=engine)  # 후보 9곳
+    make_plan(client, days=days, pace=pace, mode="walk")
+    assert f"위 목록에서 {asked}곳의 번호를 골라" in engine.calls[0]["turns"][0].text
+
+
+def test_car_plan_still_asks_the_model_for_exactly_what_it_needs(travel):
+    engine = FakeEngine(replies=["2, 5, 8", "소개글입니다."], record=True)
+    client, _, _ = travel(engine=engine)
+    plan = plan_of(make_plan(client, days=1, mode="car"))
+
+    assert "위 목록에서 3곳의 번호를 골라" in engine.calls[0]["turns"][0].text
+    assert engine.calls[0]["max_tokens"] == 96
+    assert {stop["id"] for stop in attractions_of(plan["days"][0])} == {"201", "202", "203"}
+    assert [place["id"] for place in plan["extras"]] == ["101", "301", "102", "302", "103", "303"]
+
+
+def test_model_gets_room_for_a_longer_answer_when_it_must_pick_many(travel):
+    """번호 하나에 토큰이 네 개쯤 듭니다. 고를 수가 많으면 답이 중간에 잘리지 않게 길게 받습니다."""
+    places = row_of_spots("많", (129.0, 35.1), 200, 36)
+    engine = FakeEngine(record=True)
+    client, _, _ = travel(kakao=FakeKakao(places=places), engine=engine)
+    plan_of(make_plan(client, days=3, pace="packed", mode="walk"))
+
+    # 12곳이 필요 → 두 배인 24곳은 후보 36곳의 절반(18곳)을 넘으므로 18곳
+    select_call = engine.calls[0]
+    assert "위 목록에서 18곳의 번호를 골라" in select_call["turns"][0].text
+    assert select_call["max_tokens"] == 96
+
+    # 자동차로 5일을 알차게 다니면 20곳을 고릅니다. 답이 길어지는 만큼 더 받습니다.
+    engine = FakeEngine(record=True)
+    client, _, _ = travel(kakao=FakeKakao(places=places), engine=engine)
+    plan_of(make_plan(client, days=5, pace="packed", mode="car"))
+    assert "위 목록에서 20곳의 번호를 골라" in engine.calls[0]["turns"][0].text
+    assert engine.calls[0]["max_tokens"] == 20 * 4 + 16 == 96
+
+
+@pytest.mark.parametrize(
+    ("mode", "pages", "candidates"),
+    [("car", [1, 1], 15), ("walk", [1, 1, 2, 2, 3, 3], 36), ("transit", [1, 1, 2, 2, 3, 3], 36)],
+)
+def test_walking_and_transit_plans_gather_more_candidates_than_car_plans(travel, mode, pages, candidates):
+    """2026-12-20 실제 카카오로 본 일: '명소·볼거리'만 고르면 첫 쪽의 후보가 15곳뿐이라,
+    이틀·사흘짜리 도보 여행에서는 가까이 모인 곳이 모자랐습니다. 도보·대중교통 여행은 다음 쪽까지 받습니다.
+    """
+    places = row_of_spots("쪽", (129.0, 35.1), 300, 40)
+    engine = FakeEngine(record=True)
+    client, kakao, _ = travel(kakao=FakeKakao(places=places, page_size=15), engine=engine)
+    plan_of(make_plan(client, days=1, mode=mode))
+
+    searches = [request for request in kakao.of("search") if request["x"] is None]
+    assert [request.get("page", 1) for request in searches] == pages
+    assert {request["query"] for request in searches} == {"부산 관광명소", "부산 가볼만한곳"}
+    # 모델에게 보여 준 후보의 수
+    listing = engine.calls[0]["turns"][0].text
+    assert f"{candidates}. 연습쪽{candidates}" in listing and f"{candidates + 1}. " not in listing
+
+
+def test_walking_plan_looks_for_lunch_within_walking_distance(travel):
+    client, kakao, _ = travel()
+    make_plan(client, days=1, mode="walk")
+    assert [request["radius"] for request in kakao.of("search") if request["x"] is not None] == [500]
+
+    client, kakao, _ = travel()
+    make_plan(client, days=1, mode="car")
+    assert [request["radius"] for request in kakao.of("search") if request["x"] is not None] == [1500]
+
+
+def test_walking_plan_with_too_few_places_is_still_made(travel):
+    client, _, _ = travel(kakao=FakeKakao(places=EAST[:2]))
+    plan = plan_of(make_plan(client, days=3, mode="walk"))
+
+    assert [len(attractions_of(day)) for day in plan["days"]] == [1, 1]
+    assert plan["nearby"] is False, "하루에 한 곳뿐이면 가까운 곳끼리 골랐다고 말하지 않습니다"
+    assert plan["selection"] == {"by": "order", "reason": "few_candidates"}
+
+
+def test_walking_plan_is_made_from_places_far_from_each_other_when_nothing_else_exists(travel):
+    """후보가 모두 서로 멀면 계획은 그대로 만들고, 구간이 길다는 것은 거리와 시간에 그대로 드러납니다."""
+    client, _, _ = travel(kakao=FakeKakao(places=row_of_spots("멀", (129.0, 35.1), 9000, 3)))
+    plan = plan_of(make_plan(client, days=1, mode="walk"))
+
+    day = plan["days"][0]
+    assert len(attractions_of(day)) == 3
+    assert plan["nearby"] is False, "서로 9km씩 떨어져 있으면 가까운 곳끼리 골랐다고 말하지 않습니다"
+    assert max(leg["distance_m"] for leg in day["legs"]) > 4000
+    assert day["stops"][-1]["leave"] > "20:00"
 
 
 def test_plan_says_when_travel_times_are_only_estimates(travel):

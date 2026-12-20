@@ -1,15 +1,26 @@
 """장소를 날짜별 코스와 시간표로 엮는 계산(`travel/planner.py`)과 모델 지시문(`travel/prompts.py`)을 확인합니다."""
 
-import math
-
 import pytest
-from travel_fakes import ATTRACTIONS, EAST, NORTH_EAST, NOT_ATTRACTIONS, OLD_TOWN, FakeKakao, spot
+from travel_fakes import (
+    ATTRACTIONS,
+    EAST,
+    NORTH_EAST,
+    NOT_ATTRACTIONS,
+    OLD_TOWN,
+    FakeKakao,
+    east_of,
+    row_of_spots,
+    spot,
+)
 
 from app.engines.token_filter import is_allowed_char
 from app.travel.kakao import KakaoError, Leg
 from app.travel.planner import (
+    BREAK_RADII_BY_MODE,
     MAX_CANDIDATES,
     MAX_STOPS_PER_DAY,
+    NEAR_ENOUGH_M,
+    NEARBY_LIMITS,
     RouteLog,
     Stop,
     add_breaks,
@@ -20,9 +31,11 @@ from app.travel.planner import (
     gather_candidates,
     leg_json,
     order_tour,
+    pick_nearby_days,
     route_stops,
     schedule,
     split_days,
+    spread_m,
     travel_minutes,
 )
 from app.travel.prompts import (
@@ -112,6 +125,85 @@ def test_candidates_are_capped():
     assert len(gather_candidates(kakao, "부산", ["sights"]).places) == MAX_CANDIDATES
 
 
+def _pages(kakao: FakeKakao) -> list[tuple[str, int]]:
+    """명소 검색 요청을 (검색어, 쪽 번호)로 적은 것"""
+    return [(request["query"], request.get("page", 1)) for request in kakao.of("search")]
+
+
+def test_more_result_pages_are_asked_only_when_allowed_and_needed():
+    """한 쪽에 15곳씩 주는 카카오에서, 후보가 모자라면 다음 쪽을 더 받습니다(도보·대중교통 여행)."""
+    many = [spot(str(1000 + n), f"연습장소{n}", 129.0 + n * 0.001, 35.0) for n in range(45)]
+
+    # 자동차 여행(pages=1): 예전처럼 첫 쪽만 묻습니다.
+    kakao = FakeKakao(places=many, page_size=15)
+    found = gather_candidates(kakao, "강릉", ["sights"])
+    assert _pages(kakao) == [("강릉 관광명소", 1), ("강릉 가볼만한곳", 1)]
+    assert len(found.places) == 15
+
+    # 세 쪽까지 받아도 되면: 두 검색어의 결과가 같아서 첫 쪽은 15곳, 둘째 쪽까지 30곳, 셋째 쪽에서 36곳을 채웁니다.
+    kakao = FakeKakao(places=many, page_size=15)
+    found = gather_candidates(kakao, "강릉", ["sights"], pages=3)
+    assert _pages(kakao) == [
+        ("강릉 관광명소", 1),
+        ("강릉 가볼만한곳", 1),
+        ("강릉 관광명소", 2),
+        ("강릉 가볼만한곳", 2),
+        ("강릉 관광명소", 3),
+        ("강릉 가볼만한곳", 3),
+    ]
+    assert [place.id for place in found.places] == [place.id for place in many[:MAX_CANDIDATES]]
+    assert found.region == "부산광역시"
+
+
+def test_no_more_pages_are_asked_once_there_are_enough_candidates():
+    many = [spot(str(1000 + n), f"연습장소{n}", 129.0 + n * 0.001, 35.0) for n in range(90)]
+    kakao = FakeKakao(by_keyword={"관광명소": many[:45], "가볼만한곳": many[45:]}, page_size=15)
+    found = gather_candidates(kakao, "부산", ["sights"], pages=3)
+    # 첫 쪽에서 30곳, 둘째 쪽까지 60곳 → 36곳을 넘었으므로 셋째 쪽은 묻지 않습니다.
+    assert _pages(kakao) == [
+        ("부산 관광명소", 1),
+        ("부산 가볼만한곳", 1),
+        ("부산 관광명소", 2),
+        ("부산 가볼만한곳", 2),
+    ]
+    assert len(found.places) == MAX_CANDIDATES
+
+
+def test_no_more_pages_are_asked_when_kakao_has_no_more():
+    kakao = FakeKakao(page_size=15)  # 후보 9곳: 첫 쪽이 마지막 쪽
+    found = gather_candidates(kakao, "부산", ["sights"], pages=3)
+    assert _pages(kakao) == [("부산 관광명소", 1), ("부산 가볼만한곳", 1)]
+    assert len(found.places) == 9
+
+
+def test_only_the_search_that_has_more_is_asked_again():
+    many = [spot(str(1000 + n), f"연습장소{n}", 129.0 + n * 0.001, 35.0) for n in range(20)]
+    kakao = FakeKakao(by_keyword={"관광명소": many, "가볼만한곳": EAST}, page_size=15)
+    found = gather_candidates(kakao, "부산", ["sights"], pages=3)
+    assert _pages(kakao) == [("부산 관광명소", 1), ("부산 가볼만한곳", 1), ("부산 관광명소", 2)]
+    assert len(found.places) == 23
+
+
+@pytest.mark.parametrize(
+    ("code", "asked_again"),
+    [
+        # 키·한도·연결 문제: 다시 물어도 같으므로 한 번만 물어 보고 그만둡니다.
+        ("auth", [("부산 관광명소", 2)]),
+        ("quota", [("부산 관광명소", 2)]),
+        ("network", [("부산 관광명소", 2)]),
+        # 그 밖의 문제: 검색어마다 둘째 쪽을 한 번씩 물어 봅니다. 셋째 쪽은 묻지 않습니다.
+        ("server", [("부산 관광명소", 2), ("부산 가볼만한곳", 2)]),
+    ],
+)
+def test_a_problem_on_a_later_page_keeps_what_was_already_found(code, asked_again):
+    """더 받으려던 쪽에서 문제가 나면, 첫 쪽에서 받은 후보로 계획을 계속 만듭니다."""
+    many = [spot(str(1000 + n), f"연습장소{n}", 129.0 + n * 0.001, 35.0) for n in range(45)]
+    kakao = FakeKakao(places=many, page_size=15, page_error=KakaoError(code))
+    found = gather_candidates(kakao, "부산", ["sights"], pages=3)
+    assert len(found.places) == 15
+    assert _pages(kakao)[2:] == asked_again
+
+
 @pytest.mark.parametrize("code", ["auth", "forbidden", "quota", "network"])
 def test_key_quota_and_network_problems_stop_the_search_at_once(code):
     kakao = FakeKakao(search_error=KakaoError(code))
@@ -126,6 +218,146 @@ def test_other_search_problems_are_reported_only_when_nothing_was_found():
     with pytest.raises(KakaoError) as caught:
         gather_candidates(kakao, "부산", ["sights"])
     assert caught.value.code == "server"
+
+
+# ── 가까운 곳끼리 고르기(도보·대중교통) ───────────────────────
+
+WALK_LIMITS = NEARBY_LIMITS["walk"]
+WALK = {"limits": WALK_LIMITS, "near_m": NEAR_ENOUGH_M["walk"]}
+GANGNEUNG = (128.90, 37.75)
+
+
+def ids(days) -> list[list[str]]:
+    return [[place.id for place in places] for places in days]
+
+
+def test_spread_is_the_distance_between_the_two_farthest_places():
+    row = row_of_spots("폭", GANGNEUNG, 700, 3)
+    assert spread_m(row) == pytest.approx(1400, rel=0.01)
+    assert spread_m(row[:1]) == 0 and spread_m([]) == 0
+
+
+def test_walking_day_is_built_around_one_chosen_place_when_the_chosen_ones_are_far_apart():
+    """2026-12-20 실제 카카오로 본 일: 강릉 당일치기 도보 계획에서 고른 세 곳이 서로 4~11km 떨어져 있었습니다.
+
+    먼저 고른 곳들이 서로 멀면 그 가운데 한 곳만 쓰고, 나머지 자리는 그 둘레의 다른 후보로 채워야 합니다.
+    """
+    far = [
+        spot("901", "연습먼곳1", *GANGNEUNG),
+        spot("902", "연습먼곳2", *east_of(GANGNEUNG, 8000)),
+        spot("903", "연습먼곳3", *east_of(GANGNEUNG, 15000)),
+    ]
+    around = row_of_spots("가", east_of(GANGNEUNG, 300), 300, 3)  # 먼곳1 에서 300m·600m·900m
+    days = pick_nearby_days([*far, *around], far, count=3, days=1, **WALK)
+
+    assert ids(days) == [["901", "가1", "가2"]]
+    assert spread_m(days[0]) <= WALK_LIMITS[0]
+
+
+def test_chosen_places_that_are_already_close_are_all_kept():
+    """먼저 고른 곳들이 서로 가까우면, 더 촘촘한 다른 묶음이 있어도 고른 곳을 그대로 씁니다."""
+    tight = row_of_spots("촘", GANGNEUNG, 100, 3)  # 검색 순서로는 앞, 서로 100m
+    chosen = row_of_spots("고", east_of(GANGNEUNG, 9000), 600, 3)  # 서로 600m·1200m
+    days = pick_nearby_days([*tight, *chosen], chosen, count=3, days=1, **WALK)
+    assert sorted(ids(days)[0]) == ["고1", "고2", "고3"]
+
+
+def test_the_group_with_more_chosen_places_wins():
+    first = row_of_spots("앞", GANGNEUNG, 400, 3)
+    second = row_of_spots("뒤", east_of(GANGNEUNG, 9000), 400, 3)
+    # 고른 곳: 앞 동네 1곳, 뒤 동네 2곳 → 뒤 동네로 하루를 짭니다.
+    chosen = [first[0], second[0], second[2]]
+    days = pick_nearby_days([*first, *second], chosen, count=3, days=1, **WALK)
+    assert sorted(ids(days)[0]) == ["뒤1", "뒤2", "뒤3"]
+
+
+def test_a_tight_group_nobody_chose_does_not_beat_a_walkable_group_of_chosen_places():
+    """고른 곳들이 걸을 만한 거리(2.5km) 안에 모여 있으면, 더 촘촘해도 아무도 고르지 않은 묶음으로 바꾸지 않습니다."""
+    tight = row_of_spots("촘", GANGNEUNG, 100, 3)  # 검색 순서로는 앞, 서로 100m, 아무도 고르지 않음
+    chosen = row_of_spots(
+        "고", east_of(GANGNEUNG, 9000), 1000, 3
+    )  # 서로 1km·2km (1.5km 안에는 세 곳이 안 모임)
+    days = pick_nearby_days([*tight, *chosen], chosen, count=3, days=1, **WALK)
+    assert sorted(ids(days)[0]) == ["고1", "고2", "고3"]
+
+
+def test_a_closer_filler_is_preferred_to_a_chosen_place_that_is_a_long_walk_away():
+    """고른 세 곳 가운데 하나가 조금 멀면(2km), 그 자리는 바로 옆(300m)의 다른 후보로 채웁니다."""
+    chosen = [
+        spot("ㄱ", "연습고른곳1", *GANGNEUNG),
+        spot("ㄴ", "연습고른곳2", *east_of(GANGNEUNG, 400)),
+        spot("ㄷ", "연습고른곳3", *east_of(GANGNEUNG, 2000)),
+    ]
+    filler = spot("ㅁ", "연습옆후보", *east_of(GANGNEUNG, 700))
+    days = pick_nearby_days([*chosen, filler], chosen, count=3, days=1, **WALK)
+    assert sorted(ids(days)[0]) == ["ㄱ", "ㄴ", "ㅁ"]
+    assert spread_m(days[0]) <= WALK_LIMITS[0]
+
+
+def test_a_walkable_group_is_used_when_the_chosen_places_have_no_neighbours():
+    """고른 곳들이 모두 외딴곳(둘레 2.5km 안에 다른 후보가 없음)이면, 걸을 수 있는 다른 묶음으로 하루를 짭니다."""
+    lonely = row_of_spots("외", GANGNEUNG, 9000, 3)
+    walkable = row_of_spots("걷", (128.60, 37.60), 500, 3)
+    days = pick_nearby_days([*lonely, *walkable], lonely, count=3, days=1, **WALK)
+    assert sorted(ids(days)[0]) == ["걷1", "걷2", "걷3"]
+
+
+@pytest.mark.parametrize("mode", ["walk", "transit"])
+def test_each_day_gets_its_own_neighbourhood(mode):
+    """세 동네의 장소가 뒤섞여 있어도, 하루에는 한 동네만 다닙니다. 같은 곳을 두 번 넣지 않습니다."""
+    days = pick_nearby_days(
+        ATTRACTIONS, ATTRACTIONS, count=9, days=3, limits=NEARBY_LIMITS[mode], near_m=NEAR_ENOUGH_M[mode]
+    )
+
+    assert ["".join(sorted({place.id[0] for place in places})) for places in days] in (
+        ["2", "1", "3"],
+        ["3", "1", "2"],
+    ), "이웃한 동네가 이어진 날이 되어야 합니다"
+    assert sorted(place.id for places in days for place in places) == sorted(
+        place.id for place in ATTRACTIONS
+    )
+    for places in days:
+        assert spread_m(places) <= 2500
+
+
+def test_places_within_a_day_are_visited_in_a_line():
+    row = row_of_spots("줄", GANGNEUNG, 400, 4)
+    shuffled = [row[2], row[0], row[3], row[1]]
+    days = pick_nearby_days(shuffled, shuffled, count=4, days=1, **WALK)
+    assert ids(days)[0] in (["줄1", "줄2", "줄3", "줄4"], ["줄4", "줄3", "줄2", "줄1"])
+
+
+def test_the_distance_is_widened_step_by_step_when_no_tight_group_exists():
+    """1.9km씩 떨어진 네 곳: 1.5km·2.5km 안에는 세 곳 묶음이 없고, 4km 안에서 처음 생깁니다."""
+    row = row_of_spots("띄", GANGNEUNG, 1900, 4)
+    assert WALK_LIMITS[1] < 3800 <= WALK_LIMITS[2]
+
+    days = pick_nearby_days(row, [row[3]], count=3, days=1, **WALK)
+    assert ids(days)[0] in (["띄2", "띄3", "띄4"], ["띄4", "띄3", "띄2"])
+    assert spread_m(days[0]) == pytest.approx(3800, rel=0.01)
+
+
+def test_places_far_from_everything_still_make_a_day():
+    """어떤 거리 안에도 묶음이 없으면(서로 30km), 거리를 따지지 않고 먼저 고른 순서대로 넣습니다."""
+    lonely = row_of_spots("외", GANGNEUNG, 30_000, 4)
+    days = pick_nearby_days(lonely, [lonely[2], lonely[0]], count=3, days=1, **WALK)
+    assert sorted(ids(days)[0]) == ["외1", "외2", "외3"]
+
+
+def test_nearby_days_shrink_when_there_are_few_places():
+    two = EAST[:2]
+    assert ids(pick_nearby_days(two, two, count=2, days=3, **WALK)) == [["101"], ["102"]]
+    assert pick_nearby_days(two, two, count=0, days=3, **WALK) == []
+    assert pick_nearby_days([], [], count=3, days=2, **WALK) == []
+    # 필요한 수가 후보보다 많으면 있는 만큼만 씁니다.
+    assert sorted(ids(pick_nearby_days(two, [], count=5, days=1, **WALK))[0]) == ["101", "102"]
+
+
+def test_a_chosen_place_missing_from_the_search_results_is_still_used():
+    """고른 곳이 후보 목록에 다시 나오지 않아도(같은 장소가 두 번 들어와도) 한 번만 씁니다."""
+    row = row_of_spots("겹", GANGNEUNG, 300, 3)
+    days = pick_nearby_days(row[:2], [row[2], row[0], row[0]], count=3, days=1, **WALK)
+    assert sorted(ids(days)[0]) == ["겹1", "겹2", "겹3"]
 
 
 # ── 식사·카페 ─────────────────────────────────────────────────
@@ -180,6 +412,35 @@ def test_day_goes_on_without_breaks_when_none_can_be_found():
     for kakao in (FakeKakao(breaks=False), FakeKakao(break_error=KakaoError("server"))):
         stops = add_breaks(kakao, EAST, pace="normal", theme_ids=["food", "cafe"], used=set())
         assert _kinds(stops) == ["attraction"] * 3
+
+
+def test_walking_days_look_for_meals_close_to_the_course():
+    """걸어서 다니는 날에는 밥 먹을 곳도 가까이에서 찾습니다. 좁게 찾고, 없을 때만 조금씩 넓힙니다."""
+    kakao = FakeKakao()
+    stops = add_breaks(kakao, EAST, pace="normal", theme_ids=["sights"], used=set(), mode="walk")
+    assert _kinds(stops) == ["attraction", "meal", "attraction", "attraction"]
+    assert [request["radius"] for request in kakao.of("search")] == [BREAK_RADII_BY_MODE["walk"][0]] == [500]
+
+    kakao = FakeKakao(breaks_from_m=1800)  # 1.8km 안에는 식당이 없는 곳
+    stops = add_breaks(kakao, EAST, pace="normal", theme_ids=["sights"], used=set(), mode="walk")
+    assert _kinds(stops)[1] == "meal"
+    assert [request["radius"] for request in kakao.of("search")] == [500, 1000, 2000]
+
+
+@pytest.mark.parametrize(
+    ("mode", "radii", "found"),
+    [
+        ("walk", [500, 1000, 2000], False),
+        ("transit", [1000, 3000], True),
+        ("car", [1500, 5000], True),
+    ],
+)
+def test_how_far_a_meal_may_be_depends_on_how_you_travel(mode, radii, found):
+    """식당이 2.5km 밖에만 있을 때: 걷는 날에는 식사 자리를 비워 두고, 차나 대중교통이면 찾아갑니다."""
+    kakao = FakeKakao(breaks_from_m=2500)
+    stops = add_breaks(kakao, EAST, pace="normal", theme_ids=["sights"], used=set(), mode=mode)
+    assert ("meal" in _kinds(stops)) is found
+    assert [request["radius"] for request in kakao.of("search")] == radii
 
 
 def test_a_day_never_holds_more_stops_than_the_limit():
@@ -263,12 +524,6 @@ def test_estimate_uses_walking_for_short_transit_hops():
 # ── 실제 카카오에서 본 일들(2026-12-20) ───────────────────────
 
 START = (129.0, 35.0)
-
-
-def east_of(point, meters):
-    """point 에서 동쪽으로 meters 만큼 떨어진 곳"""
-    x, y = point
-    return (x + meters / (111_195 * math.cos(math.radians(y))), y)
 
 
 @pytest.mark.parametrize("mode", ["car", "walk"])

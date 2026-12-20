@@ -5,7 +5,9 @@
 하는 일
 1. gather_candidates : 카카오에서 '실제로 있는' 명소 후보를 모읍니다.
 2. order_tour        : 고른 장소들을 가까운 곳끼리 이어지게 줄 세웁니다.
-3. split_days        : 그 줄을 날짜 수만큼 나눕니다(가까운 곳끼리 같은 날이 됩니다).
+3. split_days        : 그 줄을 날짜 수만큼 나눕니다(가까운 곳끼리 같은 날이 됩니다). 자동차 여행에 씁니다.
+   pick_nearby_days  : 도보·대중교통 여행에서는 2·3 대신 이것을 씁니다. 하루에 들르는 곳이
+                       서로 가까운 묶음이 되도록 후보 가운데에서 다시 고릅니다.
 4. add_breaks        : 날마다 식사·카페 자리를 근처에서 찾아 끼워 넣습니다.
 5. route_stops       : 장소 사이의 길과 걸리는 시간을 카카오에 묻습니다(안 되는 구간만 직선거리로 어림).
 6. schedule          : 머무는 시간과 이동 시간을 더해 시간표를 만듭니다.
@@ -74,7 +76,28 @@ _ATTRACTION_CATEGORY_PREFIXES = ("여행", "문화,예술", "가정,생활 > 시
 _NOT_FOR_MEAL = ("술집", "호프", "주점", "유흥", "나이트", "포장마차", "간식", "패스트푸드")
 
 _BREAK_SEARCH: dict[str, tuple[str, str]] = {"meal": ("맛집", "FD6"), "cafe": ("카페", "CE7")}
+# 식사·카페 자리를 찾는 반경(미터). 앞의 값으로 못 찾으면 다음 값으로 넓힙니다.
 _BREAK_RADII = (1500, 5000)
+# 걸어서 다니는 날에는 코스에서 멀리 벗어나지 않게 더 좁게 찾습니다. 그 안에 없으면 그 자리는 비워 둡니다.
+BREAK_RADII_BY_MODE: dict[str, tuple[int, ...]] = {"walk": (500, 1000, 2000), "transit": (1000, 3000)}
+
+# 도보·대중교통 여행에서는 하루에 들르는 명소들이 서로 이 거리(직선, 미터) 안에 모여 있도록 고릅니다.
+# 앞의 값으로 그런 묶음을 찾지 못하면 다음 값으로 넓혀 다시 찾습니다(끝까지 없으면 거리를 따지지 않습니다).
+# 자동차 여행에는 쓰지 않습니다.
+# 2026-12-20 실제 카카오로 만든 강릉 당일치기 도보 계획에서 구간이 11.3km·7.4km·15.5km로 나온 것을 보고 넣었습니다.
+NEARBY_LIMITS: dict[str, tuple[int, ...]] = {
+    "walk": (1500, 2500, 4000, 7000, 12000),
+    "transit": (5000, 8000, 12000, 20000),
+}
+# 도보·대중교통 여행에서 후보를 모을 때, 검색어마다 결과를 몇 쪽까지 받을지(한 쪽에 15곳).
+# 2026-12-20 실제 카카오로 세어 보니 '명소·볼거리'만 고르면 첫 쪽의 후보가 15곳뿐이라,
+# 이틀·사흘짜리 도보 여행에서는 가까이 모인 곳이 모자랐습니다(부산 이틀째 5.9km, 강릉 사흘째 6.1km).
+SEARCH_PAGES: dict[str, int] = {"walk": 3, "transit": 3}
+
+# '가까운 거리'로 치는 끝(미터). 이 안에서는 먼저 고른 곳이 하나라도 든 묶음을 먼저 찾습니다.
+# 또 모든 날의 명소가 이 거리 안에 모였을 때만 화면에 '가까운 곳끼리 골랐다'고 알립니다.
+# (후보가 서로 멀어서 더 넓혀 고른 날이 있으면 그렇게 말하지 않습니다.)
+NEAR_ENOUGH_M: dict[str, int] = {"walk": 2500, "transit": 8000}
 
 # 카카오 길찾기를 쓸 수 없을 때 직선거리로 어림하는 값(실제 길은 직선보다 깁니다)
 _DETOUR = 1.35
@@ -164,36 +187,61 @@ def attraction_themes(theme_ids: Sequence[str]) -> list[Theme]:
     return themes or [THEME_BY_ID[DEFAULT_THEME]]
 
 
-def gather_candidates(client: KakaoClient, region: str, theme_ids: Sequence[str]) -> Candidates:
+def gather_candidates(
+    client: KakaoClient, region: str, theme_ids: Sequence[str], *, pages: int = 1
+) -> Candidates:
     """지역 이름과 고른 주제로 카카오에서 명소 후보를 모읍니다.
 
     카카오로 나가는 검색어는 "지역 이름 + 정해 둔 낱말" 뿐입니다(예: "부산 관광명소").
     주제마다 번갈아 가며 섞어서, 한 주제의 장소만 앞에 몰리지 않게 합니다.
+
+    pages: 검색어마다 결과를 몇 쪽까지 받을지(한 쪽에 15곳). 첫 쪽만으로 후보가 `MAX_CANDIDATES` 보다 적을 때만
+           다음 쪽을 더 받습니다. 도보·대중교통 여행은 가까이 모인 곳을 찾아야 해서 후보가 넉넉해야 합니다.
     """
-    lists: list[list[Place]] = []
+    searches = [search for theme in attraction_themes(theme_ids) for search in theme.searches]
+    lists: list[list[Place]] = [[] for _ in searches]
+    more = [True] * len(searches)  # 검색어마다, 받을 쪽이 더 남았는지
     recognized: str | None = None
     last_error: KakaoError | None = None
-    for theme in attraction_themes(theme_ids):
-        for search in theme.searches:
+
+    def merged() -> list[Place]:
+        """검색어마다 번갈아 가며 한 줄로 섞습니다(같은 장소는 한 번만)."""
+        seen: set[str] = set()
+        places: list[Place] = []
+        for rank in range(max((len(items) for items in lists), default=0)):
+            for items in lists:
+                if rank < len(items) and items[rank].id not in seen:
+                    seen.add(items[rank].id)
+                    places.append(items[rank])
+        return places
+
+    for page in range(1, max(1, pages) + 1):
+        for index, search in enumerate(searches):
+            if not more[index]:
+                continue
             try:
                 result = client.search_keyword(
-                    f"{region} {search.keyword}", category_group_code=search.group_code
+                    f"{region} {search.keyword}", category_group_code=search.group_code, page=page
                 )
             except KakaoError as exc:
+                more[index] = False
+                if page > 1:
+                    # 더 받으려던 쪽이 안 되면, 이미 받은 것으로 계속합니다.
+                    # 키·한도·연결 문제는 다시 물어도 같으므로 다른 검색어의 다음 쪽도 묻지 않습니다.
+                    if exc.code in _STOP_ASKING:
+                        more = [False] * len(searches)
+                    continue
                 if exc.code in _STOP_ASKING:
                     raise  # 키·한도·연결 문제는 다시 물어도 같으므로 바로 알립니다.
                 last_error = exc
                 continue
             recognized = recognized or result.region
-            lists.append([place for place in result.places if is_attraction(place)])
+            lists[index].extend(place for place in result.places if is_attraction(place))
+            more[index] = not result.is_end
+        if len(merged()) >= MAX_CANDIDATES or not any(more):
+            break
 
-    seen: set[str] = set()
-    places: list[Place] = []
-    for rank in range(max((len(items) for items in lists), default=0)):
-        for items in lists:
-            if rank < len(items) and items[rank].id not in seen:
-                seen.add(items[rank].id)
-                places.append(items[rank])
+    places = merged()
     if not places and last_error is not None:
         raise last_error
     return Candidates(places=places[:MAX_CANDIDATES], region=recognized)
@@ -244,6 +292,120 @@ def split_days(items: Sequence, days: int) -> list[list]:
     return out
 
 
+# ── 가까운 곳끼리 고르기(도보·대중교통) ───────────────────────
+
+
+def spread_m(places: Sequence[Place]) -> float:
+    """장소들 가운데 가장 먼 두 곳 사이의 직선거리(미터). 한 곳뿐이면 0"""
+    return max((distance_m(a.point, b.point) for a in places for b in places), default=0.0)
+
+
+def _best_group(
+    pool: Sequence[int], size: int, limit: float, apart: Sequence[Sequence[float]], preferred: int
+) -> list[int] | None:
+    """`pool` 가운데 서로 `limit` 미터 안에 있는 `size` 곳을 고릅니다. 그런 묶음이 없으면 None.
+
+    pool 의 번호는 '넣고 싶은 순서'입니다(작을수록 먼저). `preferred` 보다 작은 번호가 먼저 고른 곳입니다.
+    ① 먼저 고른 곳이 가장 많이 든 묶음을, ② 그런 묶음이 여럿이면 앞 번호가 든 묶음을 고릅니다.
+    """
+    best: list[int] | None = None
+    best_score = -1
+
+    def grow(group: list[int], score: int, rest: list[int]) -> None:
+        nonlocal best, best_score
+        if len(group) == size:
+            if score > best_score:  # 같은 점수면 먼저 찾은(앞 번호가 든) 묶음을 그대로 둡니다.
+                best, best_score = group, score
+            return
+        need = size - len(group)
+        for at in range(len(rest) - need + 1):
+            # rest 는 번호 순이라 '먼저 고른 곳'은 앞쪽에 몰려 있습니다. 여기서부터 골라도
+            # 지금까지 찾은 것보다 나아질 수 없으면, 뒤쪽은 더 볼 필요가 없습니다.
+            reachable = score + min(need, sum(1 for other in rest[at:] if other < preferred))
+            if reachable <= best_score:
+                return
+            here = rest[at]
+            near = [other for other in rest[at + 1 :] if apart[here][other] <= limit]
+            grow([*group, here], score + (here < preferred), near)
+
+    grow([], 0, list(pool))
+    return best
+
+
+def pick_nearby_days(
+    candidates: Sequence[Place],
+    preferred: Sequence[Place],
+    *,
+    count: int,
+    days: int,
+    limits: Sequence[int],
+    near_m: int,
+) -> list[list[Place]]:
+    """하루에 들르는 명소가 서로 가깝도록, 후보 가운데에서 날짜별 묶음을 고릅니다(도보·대중교통).
+
+    candidates : 카카오가 찾은 후보 전체(검색 순서)
+    preferred  : 그 가운데 먼저 넣고 싶은 곳(모델이 고른 순서). 가까운 묶음을 만들 수 있으면 이곳들을 먼저 씁니다.
+    count      : 코스에 넣을 명소의 수(모든 날을 합친 수)
+    limits     : 하루 안의 장소들이 서로 떨어져 있어도 되는 거리(직선, 미터). 앞의 값부터 차례로 넓혀 봅니다.
+    near_m     : '가까운 거리'로 치는 끝(미터). limits 가운데 이 값까지가 가까운 거리입니다.
+
+    하루치 묶음을 찾는 순서
+    ① 가까운 거리 안에서, 먼저 고른 곳이 하나라도 든 묶음(좁은 거리부터, 먼저 고른 곳이 많이 든 것부터)
+    ② 가까운 거리 안의 아무 묶음(먼저 고른 곳들 둘레에 다른 후보가 없을 때)
+    ③ 거리를 차례로 넓혀서 찾은 묶음. 끝까지 없으면 거리를 따지지 않고 먼저 고른 순서대로 넣습니다.
+
+    돌려주는 값: 날짜별 장소 목록. 날짜도, 하루 안의 순서도 가까운 곳끼리 이어지게 줄 세웁니다.
+    먼저 고른 곳들이 서로 멀면, 그 가운데 일부만 쓰고 나머지 자리는 가까이 있는 다른 후보로 채웁니다.
+    """
+    ranked: list[Place] = []
+    seen: set[str] = set()
+    for place in [*preferred, *candidates]:
+        if place.id not in seen:
+            seen.add(place.id)
+            ranked.append(place)
+    favourites = len({place.id for place in preferred})
+    count = max(0, min(count, len(ranked)))
+    if count == 0:
+        return []
+    apart = [[distance_m(a.point, b.point) for b in ranked] for a in ranked]
+    sizes = [len(part) for part in split_days(range(count), days)]
+
+    near = [limit for limit in limits if limit <= near_m]
+    wider = [limit for limit in limits if limit > near_m]
+
+    def find(left: list[int], size: int) -> list[int]:
+        if size > 1:
+            for limit in near:  # ①
+                group = _best_group(left, size, limit, apart, favourites)
+                if group is not None and any(index < favourites for index in group):
+                    return group
+            for limit in (*near, *wider, math.inf):  # ②, ③
+                group = _best_group(left, size, limit, apart, favourites)
+                if group is not None:
+                    return group
+        return left[:size]
+
+    left = list(range(len(ranked)))
+    groups: list[list[int]] = []
+    for size in sizes:
+        group = find(left, size)
+        groups.append(group)
+        left = [index for index in left if index not in group]
+
+    def centre(group: list[int]) -> Point:
+        return (
+            sum(ranked[index].x for index in group) / len(group),
+            sum(ranked[index].y for index in group) / len(group),
+        )
+
+    # 이웃한 동네가 이어진 날이 되도록 날짜를 줄 세우고, 하루 안에서도 가까운 곳끼리 잇습니다.
+    out: list[list[Place]] = []
+    for at in order_tour([centre(group) for group in groups]):
+        places = [ranked[index] for index in groups[at]]
+        out.append([places[index] for index in order_tour([place.point for place in places])])
+    return out
+
+
 # ── 식사·카페 끼워 넣기 ───────────────────────────────────────
 
 
@@ -251,13 +413,15 @@ def _midpoint(a: Point, b: Point) -> Point:
     return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
 
 
-def find_break(client: KakaoClient, kind: Kind, around: Point, used: set[str]) -> Place | None:
+def find_break(
+    client: KakaoClient, kind: Kind, around: Point, used: set[str], radii: Sequence[int] = _BREAK_RADII
+) -> Place | None:
     """좌표 근처에서 식사·카페 자리를 한 곳 찾습니다. 못 찾으면 None(그 자리는 비워 둡니다).
 
     카카오로 나가는 것: 정해 둔 낱말("맛집" 또는 "카페")과 좌표.
     """
     keyword, group_code = _BREAK_SEARCH[kind]
-    for radius in _BREAK_RADII:
+    for radius in radii:
         try:
             result = client.search_keyword(
                 keyword, category_group_code=group_code, x=around[0], y=around[1], radius=radius
@@ -274,9 +438,19 @@ def find_break(client: KakaoClient, kind: Kind, around: Point, used: set[str]) -
 
 
 def add_breaks(
-    client: KakaoClient, attractions: Sequence[Place], *, pace: str, theme_ids: Sequence[str], used: set[str]
+    client: KakaoClient,
+    attractions: Sequence[Place],
+    *,
+    pace: str,
+    theme_ids: Sequence[str],
+    used: set[str],
+    mode: str = "car",
 ) -> list[Stop]:
-    """하루치 명소 사이에 점심(항상), 카페(카페를 골랐을 때), 저녁(맛집을 골랐을 때)을 끼워 넣습니다."""
+    """하루치 명소 사이에 점심(항상), 카페(카페를 골랐을 때), 저녁(맛집을 골랐을 때)을 끼워 넣습니다.
+
+    mode: 이동 수단. 걸어서 다니는 날에는 코스 가까이에서만 찾습니다.
+    """
+    radii = BREAK_RADII_BY_MODE.get(mode, _BREAK_RADII)
     stay = _STAY_ATTRACTION[pace]
     stops = [Stop(place, "attraction", stay) for place in attractions]
     if not stops:
@@ -286,7 +460,7 @@ def add_breaks(
         """명소 `after` 번째 뒤(다음 명소와의 중간쯤)에 넣습니다."""
         here = attractions[after].point
         around = _midpoint(here, attractions[after + 1].point) if after + 1 < len(attractions) else here
-        place = find_break(client, kind, around, used)
+        place = find_break(client, kind, around, used, radii)
         if place is None:
             return
         used.add(place.id)
