@@ -231,7 +231,7 @@ cd ..\backend
    - 이름이 비슷한 **[앱] > [제품 링크 관리] > [웹 도메인]** 은 다른 설정입니다(카카오 문서에는 카카오 제품 안의 웹 링크에 쓰는 도메인이라고 적혀 있습니다). 지도에 쓰이는 것은 **JavaScript 키의 `JavaScript SDK 도메인`** 입니다.
    - 한 주소만 등록하면 지도 자리에 "지도를 불러오지 못했어요" 안내가 나옵니다. 나머지 주소를 등록하기 전에는 **등록한 주소의 반대쪽 주소**로 마음톡을 열면 지도가 나옵니다(`http://localhost:8000` 만 등록했다면 주소창에 `http://127.0.0.1:8000` 을 입력). 실제로 이렇게 확인했습니다.
 4. 같은 화면에서 **JavaScript 키**를 복사하고, **[앱] > [플랫폼 키] > [REST API 키]** 에서 **REST API 키**를 복사합니다.
-5. `backend` 폴더에 `.env` 파일이 없으면 `.env.example` 을 복사해 이름을 `.env` 로 바꿉니다. 메모장으로 열어 맨 아래의 두 줄을 아래 모양으로 고칩니다.
+5. `backend` 폴더에 `.env` 파일이 없으면 `.env.example` 을 복사해 이름을 `.env` 로 바꿉니다. 메모장으로 열어 맨 아래쪽에 있는 `# MAEUM_KAKAO_JS_KEY=` 줄과 `# MAEUM_KAKAO_REST_API_KEY=` 줄을 아래 모양으로 고칩니다.
 
    ```text
    MAEUM_KAKAO_JS_KEY=복사한_JavaScript_키
@@ -692,6 +692,7 @@ npm test
 | [#24](https://github.com/16minsun-afk/maeum-talk/pull/24) | `fix/travel-nearby-days` | 도보·대중교통 여행은 하루에 들르는 곳이 서로 가깝도록 고르고, 걷는 시간이 길거나 밤늦게 끝나는 날을 화면에서 알려 줌 |
 | [#25](https://github.com/16minsun-afk/maeum-talk/pull/25) | `fix/screen-files-revalidate` | 새 버전으로 바꾼 뒤에도 브라우저가 예전 화면을 보여 주던 문제를 고침(화면 파일을 쓸 때마다 서버에 확인하게 함) |
 | [#26](https://github.com/16minsun-afk/maeum-talk/pull/26) | `release/v0.3.0` | 버전 숫자를 0.3.0으로 올림(세 번째 릴리스 준비), 릴리스 설명에 여행 계획 안내를 넣음 |
+| [#27](https://github.com/16minsun-afk/maeum-talk/pull/27) | `docs/v0.3.0-release-record` | 세 번째 릴리스(v0.3.0)를 올린 기록 |
 
 브랜치 이름은 `종류/내용` 으로 지었습니다. `feature/`(새 기능), `fix/`(고침), `docs/`(문서), `ci/`·`cd/`(자동화), `release/`(새 버전 준비).
 
@@ -794,7 +795,7 @@ PR을 올리거나 `main` 에 합쳐질 때마다 깃허브의 컴퓨터에서 �
 모델이 노트북의 GPU에서 돌기 때문에 클라우드 서버에 자동으로 올리는 방식은 맞지 않습니다. 그래서 **내려받아 바로 실행하는 묶음(zip)을 자동으로 만드는 것**을 배포로 삼았습니다.
 
 - `main` 에 합쳐질 때마다: 묶음을 만들어 Actions 실행 기록의 **Artifacts**에 14일간 보관합니다.
-- 버전 태그를 올리면: 묶음을 [Releases](https://github.com/16minsun-afk/maeum-talk/releases) 에 자동으로 올립니다. [v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0) 과 [v0.2.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.2.0) 을 이렇게 올렸습니다.
+- 버전 태그를 올리면: 묶음을 [Releases](https://github.com/16minsun-afk/maeum-talk/releases) 에 자동으로 올립니다. [v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0), [v0.2.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.2.0), [v0.3.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.3.0) 을 이렇게 올렸습니다.
 
 새 버전을 내는 방법(아래는 다음 버전이 `v0.4.0` 일 때의 예입니다):
 
@@ -890,6 +891,7 @@ gh release delete v0.4.0 --cleanup-tag
 - **한 번에 한 사람만 씁니다.** 답변은 동시에 하나만 만듭니다. 여러 사람이 쓰는 서비스로 만든 것이 아닙니다.
 - 지난 대화의 이미지는 다시 보내지 않습니다. 모델은 방금 보낸 이미지만 봅니다.
 - **새 버전으로 바꾼 뒤 처음 한 번은 예전 화면이 보일 수 있습니다.** 화면 파일은 브라우저가 쓸 때마다 서버에 바뀌었는지 묻게 했습니다(#25). 다만 그 전 버전에서 브라우저가 기억해 둔 파일에는 이 규칙이 붙어 있지 않아서, 처음 한 번은 `F5`(새로 고침)가 필요할 수 있습니다. 이 동작은 클로드 앱 안의 브라우저(크롬 계열)에서만 확인했습니다.
+- **릴리스 `v0.3.0` 의 zip은 내려받아 처음부터 설치해 보지 않았습니다.** `v0.1.0` 과 `v0.2.0` 은 깃허브에 올라간 zip으로 설치해 확인했습니다. `v0.3.0` 은 올리기 전에 같은 방법으로 만든 묶음을 풀어, 여행 계획 파일이 들어 있는 것과 연습용 엔진으로 켜지는 것까지만 확인했습니다([docs/test-results.md](docs/test-results.md) 7번).
 
 ### 여행 계획의 한계
 
