@@ -1040,6 +1040,20 @@ a {
   gap: 4px;
 }
 
+/* 그날 일정에서 확인할 점(걷는 시간이 긴 날, 밤늦게 끝나는 날) */
+.plan__warnings {
+  margin: 0;
+  padding: 10px 14px 10px 30px;
+  list-style: disc;
+  border: 1px solid var(--crisis-line);
+  border-radius: var(--radius);
+  background: var(--crisis-bg);
+  color: var(--crisis-ink);
+  font-size: 0.88rem;
+  display: grid;
+  gap: 4px;
+}
+
 .plan__busy {
   font-size: 0.88rem;
   color: var(--brand-dark);
@@ -1131,6 +1145,21 @@ a {
 .days__tab--on small {
   color: #fff;
   opacity: 0.85;
+}
+
+/* 확인할 점이 있는 날의 표시 */
+.days__warn {
+  display: inline-block;
+  min-width: 1.2em;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  color: var(--warn-ink);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
 }
 
 .stops {
