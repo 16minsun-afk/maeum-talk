@@ -8,6 +8,7 @@
 
 import logging
 import sys
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -23,6 +24,8 @@ from .engines import build_engine
 from .engines.base import ChatEngine
 from .middleware import LocalOnlyMiddleware, SecurityHeadersMiddleware
 from .runtime import ModelRuntime
+from .travel import api as travel_api
+from .travel.kakao import HttpKakaoClient, KakaoClient
 
 # 이미지 말고도 지난 대화 글이 함께 오므로, 요청 전체 크기는 이만큼 더 받습니다.
 _EXTRA_BODY_BYTES = 2 * 1024 * 1024
@@ -56,12 +59,39 @@ def _keep_uploads_in_memory(settings: Settings) -> None:
     )
 
 
-def create_app(settings: Settings | None = None, engine: ChatEngine | None = None) -> FastAPI:
-    """앱을 만듭니다. 테스트에서는 `engine` 에 연습용 엔진을 넣어 씁니다."""
+def _kakao_client(settings: Settings, kakao: KakaoClient | None) -> KakaoClient | None:
+    """여행 기능에 쓸 카카오 클라이언트. 키 2개가 모두 있을 때만 만듭니다(없으면 None = 여행 기능 꺼짐).
+
+    키가 없으면 카카오와 통신하는 물건 자체를 만들지 않으므로, 이 프로그램은 인터넷으로 아무것도 보내지 않습니다.
+    """
+    logger = logging.getLogger("maeum")
+    if not settings.travel_enabled:
+        if settings.kakao_js_key is not None or settings.kakao_rest_api_key is not None:
+            # 키 값은 적지 않습니다. 어느 쪽이 문제인지만 알립니다.
+            logger.warning(
+                "여행 기능을 켜지 않았습니다. 카카오 키 2개가 모두 필요합니다"
+                "(JavaScript 키: %s, REST API 키: %s).",
+                "있음" if settings.kakao_js_key_value else "없거나 모양이 다름",
+                "있음" if settings.kakao_rest_api_key_value else "없거나 모양이 다름",
+            )
+        return None
+    logger.info(
+        "여행 기능이 켜졌습니다(카카오 키 2개 확인). 여행 탭에서 지역 이름과 좌표가 카카오로 전송됩니다."
+    )
+    if kakao is not None:
+        return kakao
+    return HttpKakaoClient(settings.kakao_rest_api_key_value, timeout=settings.kakao_timeout_seconds)
+
+
+def create_app(
+    settings: Settings | None = None, engine: ChatEngine | None = None, kakao: KakaoClient | None = None
+) -> FastAPI:
+    """앱을 만듭니다. 테스트에서는 `engine` 에 연습용 엔진을, `kakao` 에 가짜 카카오를 넣어 씁니다."""
     settings = settings or Settings()
     _configure_logging()
     _keep_uploads_in_memory(settings)
     runtime = ModelRuntime(engine if engine is not None else build_engine(settings))
+    kakao = _kakao_client(settings, kakao)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -87,9 +117,14 @@ def create_app(settings: Settings | None = None, engine: ChatEngine | None = Non
     )
     app.state.settings = settings
     app.state.runtime = runtime
+    # None 이면 여행 기능이 꺼져 있다는 뜻입니다.
+    app.state.kakao = kakao
+    # 여행 계획은 한 번에 하나만 만듭니다.
+    app.state.travel_lock = threading.Lock()
 
     # 나중에 추가한 것이 바깥쪽입니다. 요청은 LocalOnly → SecurityHeaders 순서로 지나갑니다.
-    app.add_middleware(SecurityHeadersMiddleware)
+    # 지도 칸(/travel-map.html)에만, 여행 기능이 켜져 있을 때만 카카오 지도 서버를 허용합니다.
+    app.add_middleware(SecurityHeadersMiddleware, allow_map_frame=kakao is not None)
     app.add_middleware(
         LocalOnlyMiddleware,
         allowed_hosts=settings.allowed_hosts,
@@ -106,6 +141,7 @@ def create_app(settings: Settings | None = None, engine: ChatEngine | None = Non
         )
 
     app.include_router(api.router, prefix="/api")
+    app.include_router(travel_api.router, prefix="/api/travel")
 
     if (settings.static_dir / "index.html").is_file():
         # 빌드된 화면(frontend/dist)이 있으면 백엔드가 화면도 함께 내보냅니다.

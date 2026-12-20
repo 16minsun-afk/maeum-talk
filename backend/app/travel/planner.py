@@ -1,0 +1,424 @@
+"""찾은 장소를 날짜별 코스와 시간표로 엮는 계산.
+
+여기에는 모델(AI)이 없습니다. 같은 입력이면 늘 같은 결과가 나오는 계산만 있습니다.
+
+하는 일
+1. gather_candidates : 카카오에서 '실제로 있는' 명소 후보를 모읍니다.
+2. order_tour        : 고른 장소들을 가까운 곳끼리 이어지게 줄 세웁니다.
+3. split_days        : 그 줄을 날짜 수만큼 나눕니다(가까운 곳끼리 같은 날이 됩니다).
+4. add_breaks        : 날마다 식사·카페 자리를 근처에서 찾아 끼워 넣습니다.
+5. route_stops       : 장소 사이의 길과 걸리는 시간을 카카오에 묻습니다(안 되면 직선거리로 어림).
+6. schedule          : 머무는 시간과 이동 시간을 더해 시간표를 만듭니다.
+
+시간표의 모든 시각은 '예상'입니다. 영업시간·휴무일·요금은 카카오가 알려 주지 않으므로 다루지 않습니다.
+"""
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Literal
+
+from .kakao import MAX_POINTS_PER_ROUTE, KakaoClient, KakaoError, Leg, Place, Point
+
+Mode = Literal["car", "transit", "walk"]
+Kind = Literal["attraction", "meal", "cafe"]
+
+MODES: dict[str, str] = {"car": "자동차", "transit": "대중교통", "walk": "도보"}
+# 하루에 들르는 명소 수
+PACES: dict[str, tuple[str, int]] = {
+    "relaxed": ("여유롭게", 2),
+    "normal": ("보통", 3),
+    "packed": ("알차게", 4),
+}
+# 명소에 머무는 시간(분)
+_STAY_ATTRACTION = {"relaxed": 100, "normal": 90, "packed": 70}
+_STAY = {"meal": 60, "cafe": 40}
+
+# 모델에게 보여 주고 고르게 할 후보의 최대 개수
+MAX_CANDIDATES = 36
+# 하루에 넣을 수 있는 장소 수(식사·카페 포함). 길찾기 요청 수를 묶어 두는 역할도 합니다.
+MAX_STOPS_PER_DAY = 8
+
+
+@dataclass(frozen=True)
+class Search:
+    keyword: str  # 지역 이름 뒤에 붙일 낱말(우리가 정해 둔 것만 씁니다)
+    group_code: str | None = None  # 카카오의 분류 코드(AT4 관광명소, CT1 문화시설 등)
+
+
+@dataclass(frozen=True)
+class Theme:
+    id: str
+    label: str
+    searches: tuple[Search, ...]
+
+
+# 화면에서 고르는 '관심사'. 사용자가 쓴 글이 아니라 여기 적힌 낱말만 카카오 검색어에 들어갑니다.
+THEMES: tuple[Theme, ...] = (
+    Theme("sights", "명소·볼거리", (Search("관광명소", "AT4"), Search("가볼만한곳", "AT4"))),
+    Theme("nature", "자연·풍경", (Search("공원", "AT4"), Search("전망대", "AT4"))),
+    Theme("culture", "역사·문화", (Search("박물관", "CT1"), Search("유적지", "AT4"))),
+    Theme("market", "시장·거리", (Search("전통시장"), Search("테마거리", "AT4"))),
+    Theme("activity", "체험·놀거리", (Search("테마파크", "AT4"), Search("체험", "AT4"))),
+    # 아래 둘은 명소를 찾는 데 쓰지 않고, 코스에 저녁 식사·카페 자리를 넣을지 정합니다.
+    Theme("food", "맛집", ()),
+    Theme("cafe", "카페", ()),
+)
+THEME_BY_ID = {theme.id: theme for theme in THEMES}
+DEFAULT_THEME = "sights"
+
+# 명소 후보로 받아들이는 분류. 그 밖의 것(음식점, 숙박, 주차장, 학원 등)은 뺍니다.
+_ATTRACTION_GROUPS = {"AT4", "CT1"}
+_ATTRACTION_CATEGORY_PREFIXES = ("여행", "문화,예술", "가정,생활 > 시장", "스포츠,레저")
+# 식사 자리로 쓰지 않는 분류(카카오 분류 이름에 이 말이 들어 있으면 뺍니다)
+_NOT_FOR_MEAL = ("술집", "호프", "주점", "유흥", "나이트", "포장마차", "간식", "패스트푸드")
+
+_BREAK_SEARCH: dict[str, tuple[str, str]] = {"meal": ("맛집", "FD6"), "cafe": ("카페", "CE7")}
+_BREAK_RADII = (1500, 5000)
+
+# 카카오 길찾기를 쓸 수 없을 때 직선거리로 어림하는 값(실제 길은 직선보다 깁니다)
+_DETOUR = 1.35
+_SPEED_KMH = {"car": 30.0, "transit": 18.0, "walk": 4.2}
+_OVERHEAD_S = {"car": 240, "transit": 480, "walk": 0}
+# 대중교통을 골라도 이보다 가까우면 걷는 것으로 어림합니다.
+_WALKABLE_M = 800
+# 사실상 같은 자리
+_SAME_SPOT_M = 30
+# 이 오류가 한 번 나면 같은 계획 안에서는 길찾기를 더 묻지 않습니다(계속 물어도 같은 결과).
+_STOP_ASKING = {"auth", "forbidden", "quota", "network"}
+
+
+@dataclass
+class Stop:
+    place: Place
+    kind: Kind
+    stay_minutes: int
+    # 자정부터 센 분. schedule() 이 채웁니다.
+    arrive: int = 0
+    leave: int = 0
+
+
+@dataclass
+class Candidates:
+    places: list[Place]
+    # 카카오가 검색어에서 알아본 지역 이름(예: "부산광역시"). 못 알아봤으면 None
+    region: str | None = None
+
+
+@dataclass
+class RouteLog:
+    """길찾기를 하다가 생긴 일을 적어 둡니다(화면 안내용)."""
+
+    # 카카오 길찾기를 더 묻지 않기로 한 이유(오류 종류). 없으면 None
+    stopped: str | None = None
+    # 직선거리로 어림한 구간이 있는지
+    estimated: bool = False
+    problems: set[str] = field(default_factory=set)
+
+    def note(self, code: str) -> None:
+        self.estimated = True
+        self.problems.add(code)
+        if code in _STOP_ASKING:
+            self.stopped = code
+
+
+# ── 거리 ──────────────────────────────────────────────────────
+
+
+def distance_m(a: Point, b: Point) -> float:
+    """두 좌표 사이의 직선거리(미터)."""
+    lon1, lat1, lon2, lat2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371000.0 * math.asin(min(1.0, math.sqrt(h)))
+
+
+def _length(points: Sequence[Point], order: Sequence[int]) -> float:
+    return sum(distance_m(points[a], points[b]) for a, b in zip(order, order[1:], strict=False))
+
+
+# ── 후보 모으기 ───────────────────────────────────────────────
+
+
+def is_attraction(place: Place) -> bool:
+    if place.group_code in _ATTRACTION_GROUPS:
+        return True
+    return not place.group_code and place.category.startswith(_ATTRACTION_CATEGORY_PREFIXES)
+
+
+def attraction_themes(theme_ids: Sequence[str]) -> list[Theme]:
+    """명소를 찾을 때 쓸 주제. 하나도 없으면 기본 주제(명소·볼거리)를 씁니다."""
+    themes = [THEME_BY_ID[theme_id] for theme_id in theme_ids if THEME_BY_ID[theme_id].searches]
+    return themes or [THEME_BY_ID[DEFAULT_THEME]]
+
+
+def gather_candidates(client: KakaoClient, region: str, theme_ids: Sequence[str]) -> Candidates:
+    """지역 이름과 고른 주제로 카카오에서 명소 후보를 모읍니다.
+
+    카카오로 나가는 검색어는 "지역 이름 + 정해 둔 낱말" 뿐입니다(예: "부산 관광명소").
+    주제마다 번갈아 가며 섞어서, 한 주제의 장소만 앞에 몰리지 않게 합니다.
+    """
+    lists: list[list[Place]] = []
+    recognized: str | None = None
+    last_error: KakaoError | None = None
+    for theme in attraction_themes(theme_ids):
+        for search in theme.searches:
+            try:
+                result = client.search_keyword(
+                    f"{region} {search.keyword}", category_group_code=search.group_code
+                )
+            except KakaoError as exc:
+                if exc.code in _STOP_ASKING:
+                    raise  # 키·한도·연결 문제는 다시 물어도 같으므로 바로 알립니다.
+                last_error = exc
+                continue
+            recognized = recognized or result.region
+            lists.append([place for place in result.places if is_attraction(place)])
+
+    seen: set[str] = set()
+    places: list[Place] = []
+    for rank in range(max((len(items) for items in lists), default=0)):
+        for items in lists:
+            if rank < len(items) and items[rank].id not in seen:
+                seen.add(items[rank].id)
+                places.append(items[rank])
+    if not places and last_error is not None:
+        raise last_error
+    return Candidates(places=places[:MAX_CANDIDATES], region=recognized)
+
+
+# ── 줄 세우기와 날짜 나누기 ───────────────────────────────────
+
+
+def order_tour(points: Sequence[Point]) -> list[int]:
+    """가까운 곳끼리 이어지도록 방문 순서를 정합니다(돌려주는 값: 원래 목록의 번호들).
+
+    ① 가장 바깥쪽 장소에서 시작해 '가장 가까운 다음 장소'를 따라가고,
+    ② 순서의 일부를 뒤집었을 때 전체 거리가 줄면 뒤집기를 되풀이합니다(2-opt).
+    """
+    count = len(points)
+    if count <= 2:
+        return list(range(count))
+    center = (sum(p[0] for p in points) / count, sum(p[1] for p in points) / count)
+    start = max(range(count), key=lambda i: (distance_m(points[i], center), -i))
+    order = [start]
+    left = set(range(count)) - {start}
+    while left:
+        here = points[order[-1]]
+        nearest = min(left, key=lambda i: (distance_m(here, points[i]), i))
+        order.append(nearest)
+        left.remove(nearest)
+
+    improved = True
+    while improved:
+        improved = False
+        for i in range(count - 1):
+            for j in range(i + 1, count):
+                candidate = order[:i] + order[i : j + 1][::-1] + order[j + 1 :]
+                if _length(points, candidate) + 1e-6 < _length(points, order):
+                    order, improved = candidate, True
+    return order
+
+
+def split_days(items: Sequence, days: int) -> list[list]:
+    """줄 세운 장소를 날짜 수만큼 고르게 나눕니다. 장소가 날짜 수보다 적으면 날짜를 줄입니다."""
+    days = max(1, min(days, len(items)))
+    base, extra = divmod(len(items), days)
+    out, at = [], 0
+    for day in range(days):
+        size = base + (1 if day < extra else 0)
+        out.append(list(items[at : at + size]))
+        at += size
+    return out
+
+
+# ── 식사·카페 끼워 넣기 ───────────────────────────────────────
+
+
+def _midpoint(a: Point, b: Point) -> Point:
+    return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+
+
+def find_break(client: KakaoClient, kind: Kind, around: Point, used: set[str]) -> Place | None:
+    """좌표 근처에서 식사·카페 자리를 한 곳 찾습니다. 못 찾으면 None(그 자리는 비워 둡니다).
+
+    카카오로 나가는 것: 정해 둔 낱말("맛집" 또는 "카페")과 좌표.
+    """
+    keyword, group_code = _BREAK_SEARCH[kind]
+    for radius in _BREAK_RADII:
+        try:
+            result = client.search_keyword(
+                keyword, category_group_code=group_code, x=around[0], y=around[1], radius=radius
+            )
+        except KakaoError:
+            return None
+        for place in result.places:
+            if place.id in used or place.group_code != group_code:
+                continue
+            if kind == "meal" and any(word in place.category for word in _NOT_FOR_MEAL):
+                continue
+            return place
+    return None
+
+
+def add_breaks(
+    client: KakaoClient, attractions: Sequence[Place], *, pace: str, theme_ids: Sequence[str], used: set[str]
+) -> list[Stop]:
+    """하루치 명소 사이에 점심(항상), 카페(카페를 골랐을 때), 저녁(맛집을 골랐을 때)을 끼워 넣습니다."""
+    stay = _STAY_ATTRACTION[pace]
+    stops = [Stop(place, "attraction", stay) for place in attractions]
+    if not stops:
+        return stops
+
+    def insert(after: int, kind: Kind) -> None:
+        """명소 `after` 번째 뒤(다음 명소와의 중간쯤)에 넣습니다."""
+        here = attractions[after].point
+        around = _midpoint(here, attractions[after + 1].point) if after + 1 < len(attractions) else here
+        place = find_break(client, kind, around, used)
+        if place is None:
+            return
+        used.add(place.id)
+        position = next(i for i, stop in enumerate(stops) if stop.place.id == attractions[after].id) + 1
+        stops.insert(position, Stop(place, kind, _STAY[kind]))
+
+    insert(0, "meal")
+    if "cafe" in theme_ids and len(attractions) >= 2:
+        insert(1, "cafe")
+    if "food" in theme_ids and len(attractions) >= 3:
+        insert(len(attractions) - 1, "meal")
+    return stops[:MAX_STOPS_PER_DAY]
+
+
+# ── 길과 이동 시간 ────────────────────────────────────────────
+
+
+def estimate_leg(a: Point, b: Point, mode: str) -> Leg:
+    """카카오 길찾기를 쓸 수 없을 때 직선거리로 어림합니다(지도에는 곧은 선으로 그려집니다)."""
+    road = distance_m(a, b) * _DETOUR
+    if mode == "transit" and road < _WALKABLE_M:
+        mode = "walk"
+    seconds = road / 1000.0 / _SPEED_KMH[mode] * 3600.0 + _OVERHEAD_S[mode]
+    return Leg(distance_m=round(road), duration_s=round(seconds), path=[a, b], estimated=True)
+
+
+def _with_ends(leg: Leg, a: Point, b: Point) -> Leg:
+    """선이 비어 있으면 두 장소를 잇는 곧은 선이라도 그릴 수 있게 합니다."""
+    return (
+        leg
+        if len(leg.path) >= 2
+        else Leg(leg.distance_m, leg.duration_s, [a, b], leg.estimated, leg.detail, leg.fare)
+    )
+
+
+def route_stops(client: KakaoClient, mode: str, points: Sequence[Point], log: RouteLog) -> list[Leg]:
+    """장소들을 차례로 잇는 길을 구합니다. 점이 n개면 구간 n-1개를 돌려줍니다.
+
+    카카오로 나가는 것은 좌표뿐입니다. 길찾기가 안 되는 구간은 직선거리로 어림하고 `log` 에 적습니다.
+    """
+    legs: list[Leg] = []
+    if len(points) < 2:
+        return legs
+
+    def fallback(chunk: Sequence[Point]) -> list[Leg]:
+        return [estimate_leg(a, b, mode) for a, b in zip(chunk, chunk[1:], strict=False)]
+
+    if mode == "transit":
+        for a, b in zip(points, points[1:], strict=False):
+            if distance_m(a, b) < _SAME_SPOT_M:
+                legs.append(Leg(0, 0, [a, b]))
+            elif log.stopped:
+                legs.extend(fallback([a, b]))
+            else:
+                try:
+                    legs.append(_with_ends(client.route_transit(a, b), a, b))
+                except KakaoError as exc:
+                    log.note(exc.code)
+                    legs.extend(fallback([a, b]))
+        return legs
+
+    ask = client.route_car if mode == "car" else client.route_walk
+    step = MAX_POINTS_PER_ROUTE - 1
+    for at in range(0, len(points) - 1, step):
+        chunk = list(points[at : at + step + 1])
+        if log.stopped:
+            legs.extend(fallback(chunk))
+            continue
+        try:
+            found = ask(chunk)
+        except KakaoError as exc:
+            log.note(exc.code)
+            legs.extend(fallback(chunk))
+        else:
+            legs.extend(_with_ends(leg, a, b) for leg, a, b in zip(found, chunk, chunk[1:], strict=False))
+    if any(leg.estimated for leg in legs):
+        log.estimated = True
+    return legs
+
+
+# ── 시간표 ────────────────────────────────────────────────────
+
+
+def travel_minutes(leg: Leg) -> int:
+    """이동 시간을 5분 단위로 올림합니다(시간표를 읽기 쉽게, 조금 넉넉하게)."""
+    return math.ceil(leg.duration_s / 300) * 5 if leg.duration_s > 0 else 0
+
+
+def schedule(stays: Sequence[int], legs: Sequence[Leg], start_minutes: int) -> list[tuple[int, int]]:
+    """머무는 시간과 이동 시간을 더해 (도착, 출발) 시각을 만듭니다. 시각은 자정부터 센 분입니다."""
+    times: list[tuple[int, int]] = []
+    clock = start_minutes
+    for index, stay in enumerate(stays):
+        if index > 0:
+            clock += travel_minutes(legs[index - 1])
+        times.append((clock, clock + stay))
+        clock += stay
+    return times
+
+
+def apply_schedule(stops: Sequence[Stop], legs: Sequence[Leg], start_minutes: int) -> None:
+    for stop, (arrive, leave) in zip(
+        stops, schedule([stop.stay_minutes for stop in stops], legs, start_minutes), strict=True
+    ):
+        stop.arrive, stop.leave = arrive, leave
+
+
+# ── 화면으로 보낼 모양 ────────────────────────────────────────
+
+
+def clock_text(minutes: int) -> str:
+    """자정부터 센 분을 "HH:MM" 으로 바꿉니다. 자정을 넘기면 24시를 넘는 숫자로 적습니다(예: "24:30")."""
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def place_json(place: Place) -> dict:
+    return {
+        "id": place.id,
+        "name": place.name,
+        "category": place.category,
+        "address": place.road_address or place.address,
+        "phone": place.phone,
+        "x": place.x,
+        "y": place.y,
+        "url": place.url,
+    }
+
+
+def leg_json(leg: Leg) -> dict:
+    return {
+        "distance_m": leg.distance_m,
+        "duration_s": leg.duration_s,
+        "minutes": travel_minutes(leg),
+        "estimated": leg.estimated,
+        "detail": leg.detail,
+        "fare": leg.fare,
+        "path": [[round(x, 6), round(y, 6)] for x, y in leg.path],
+    }
+
+
+def stop_json(stop: Stop) -> dict:
+    return {
+        **place_json(stop.place),
+        "kind": stop.kind,
+        "stay_minutes": stop.stay_minutes,
+        "arrive": clock_text(stop.arrive),
+        "leave": clock_text(stop.leave),
+    }

@@ -4,15 +4,14 @@
 - GET  /api/resources   화면에 보여 줄 안내 문구와 상담 전화 목록
 - POST /api/chat        글로 상담 (JSON)
 - POST /api/chat/image  이미지와 함께 상담 (multipart/form-data)
+- /api/travel/...       여행 계획(카카오맵). `travel/api.py` 에 있습니다.
 
 두 chat 주소의 응답은 "한 줄에 JSON 하나"(NDJSON)로 조금씩 흘러나옵니다.
 이벤트의 종류와 순서는 `chat_service.py` 맨 위 설명을 보세요.
 """
 
-import json
 import threading
 import time
-from collections.abc import AsyncIterator, Iterator
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -27,6 +26,7 @@ from .images import ImageError, PreparedImage, prepare_image
 from .runtime import ModelRuntime
 from .safety.resources import public_resources
 from .schemas import HISTORY_ADAPTER, ChatRequest, HistoryMessage, InputError, check_chat_input
+from .streaming import stream_events as _stream
 
 router = APIRouter()
 
@@ -72,6 +72,8 @@ def health(request: Request) -> dict:
             "max_history_messages": settings.max_history_messages,
             "max_image_bytes": settings.max_image_bytes,
         },
+        # 여행 계획(카카오맵) 기능이 켜져 있는지. 카카오 키 2개가 있을 때만 켜집니다.
+        "travel": {"enabled": request.app.state.kakao is not None},
     }
 
 
@@ -79,31 +81,6 @@ def health(request: Request) -> dict:
 def resources() -> dict:
     """화면에 항상 보여 줄 안내 문구와, 위기 때 안내할 상담 전화 목록."""
     return public_resources()
-
-
-async def _ndjson(events: Iterator[dict]) -> AsyncIterator[bytes]:
-    """이벤트를 한 줄에 하나씩 내보냅니다.
-
-    모델은 한 글자씩 만드는 동안 시간이 걸리므로, 서버 전체가 멈추지 않도록 별도
-    일꾼(스레드)에서 다음 이벤트를 꺼냅니다.
-    """
-    try:
-        while True:
-            event = await run_in_threadpool(next, events, None)
-            if event is None:
-                break
-            yield (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    finally:
-        # 브라우저가 중간에 연결을 끊어도 여기로 옵니다. 모델을 멈추고 차례(잠금)를 돌려줍니다.
-        events.close()
-
-
-def _stream(events: Iterator[dict]) -> StreamingResponse:
-    return StreamingResponse(
-        _ndjson(events),
-        media_type="application/x-ndjson",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-    )
 
 
 def _checked(
