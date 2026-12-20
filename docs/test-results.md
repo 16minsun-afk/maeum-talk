@@ -19,11 +19,11 @@
 | GPU 사용 | 49개 층 전부 GPU, 모델이 VRAM 약 8.4GB 사용 |
 | 응답 시간 | 글: 첫 글자 0.3초 · 전체 1.3~1.5초 · 초당 약 60토큰 / 이미지: 살펴보기 0.4초 + 답변 1.5초 |
 | 브라우저에서 직접 사용 | 글 대화, 위기 안내, 이미지 대화, 멈춤, 도움받을 수 있는 곳 모두 동작 |
-| NVIDIA CUDA Toolkit 없이 실행 | Toolkit을 찾지 못하게 한 상태에서 `check_gpu.py`, GPU 테스트 28개, `setup.cmd` → `start.cmd` → 브라우저의 글·이미지 답변이 모두 GPU로 정상. 쓰인 CUDA 파일은 파이썬 패키지 `nvidia-cublas` 와 그래픽 드라이버의 것뿐(5번). Toolkit이 실제로 없는 컴퓨터에서는 확인하지 못함 |
-| 깃허브 CI | PR #1~#12 를 `main` 에 합칠 때마다 통과(12번) |
-| 깃허브 CD(Release 워크플로) | `main` 에서 7번, 버전 태그 `v0.1.0` 에서 1번 실행해 모두 통과 |
-| 깃허브 릴리스 | 태그 `v0.1.0` 을 올리자 [릴리스](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0)에 묶음(zip)이 자동으로 올라감 |
-| 릴리스 zip으로 처음부터 설치 | zip 내려받기 → `setup.cmd`(모델 7.2GB 내려받기까지 170초) → `start.cmd` 로 글·이미지 답변까지 정상 |
+| NVIDIA CUDA Toolkit 없이 실행 | Toolkit을 찾지 못하게 한 상태에서 `check_gpu.py`, GPU 테스트 28개, `setup.cmd` → `start.cmd` → 브라우저의 글·이미지 답변이 모두 GPU로 정상. 쓰인 CUDA 파일은 파이썬 패키지 `nvidia-cublas` 와 그래픽 드라이버의 것뿐(5번). 릴리스 `v0.2.0` 의 zip을 새 폴더에 처음부터 설치했을 때도 같음(7번). Toolkit이 실제로 없는 컴퓨터에서는 확인하지 못함 |
+| 깃허브 CI | PR #1~#15 를 `main` 에 합칠 때마다 통과(15번) |
+| 깃허브 CD(Release 워크플로) | `main` 에서 10번, 버전 태그 `v0.1.0` 과 `v0.2.0` 에서 한 번씩 실행해 모두 통과 |
+| 깃허브 릴리스 | 버전 태그를 올리자 릴리스에 묶음(zip)이 자동으로 올라감. [v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0), [v0.2.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.2.0) 두 번 |
+| 릴리스 zip으로 처음부터 설치 | `v0.1.0`: zip 내려받기 → `setup.cmd`(모델 7.2GB 내려받기까지 170초) → `start.cmd` 로 글·이미지 답변까지 정상. `v0.2.0`: NVIDIA CUDA Toolkit을 찾지 못하게 한 상태에서 같은 순서로 정상(`setup.cmd` 50초, 모델은 받아 둔 파일을 연결) |
 
 ## 2. 백엔드 테스트
 
@@ -412,6 +412,8 @@ CUDA의 다른 파일(`cudart64_13.dll` 등)은 목록에 없었습니다. 필�
 | `check_gpu.py --cuda-runtime` | 같은 안내를 보여 주고 종료 코드 1 |
 | `start.cmd` 로 서버를 켜고 브라우저로 접속 | 화면에 `모델을 불러오지 못했어요. GPU 실행에 필요한 NVIDIA CUDA 13 런타임(cublas64_13.dll)을 찾지 못했습니다. 프로젝트 폴더의 setup.cmd 를 다시 실행하거나, …` 가 보임 |
 
+**7) 릴리스 묶음으로 새로 설치했을 때** — 위의 확인은 이미 있던 가상환경에 패키지 하나를 더 설치해서 한 것입니다. 릴리스 `v0.2.0` 의 zip을 새 폴더에 풀고 `setup.cmd` 로 처음부터 설치했을 때도 Toolkit을 찾지 못하게 한 상태에서 GPU로 돌았습니다. 결과는 7번의 "릴리스 zip으로 처음부터 설치"에 있습니다.
+
 Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙니다(10번).
 
 ## 6. 브라우저에서 직접 써 보기
@@ -463,7 +465,9 @@ Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙�
 
 ### 릴리스 zip으로 처음부터 설치
 
-깃허브 릴리스 [v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0)에 올라간 `maeum-talk-v0.1.0.zip` 을 새 폴더에 내려받아, README의 "방법 A" 순서대로 처음부터 설치해 봤습니다. 이번에는 모델도 새로 내려받았습니다.
+깃허브 릴리스에 올라간 zip을 새 폴더에 내려받아, README의 "방법 A" 순서대로 처음부터 설치해 봤습니다. 릴리스를 올릴 때마다 한 번씩, 모두 두 번 했습니다.
+
+**1) v0.1.0 — 모델까지 새로 내려받음.** [v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0)에 올라간 `maeum-talk-v0.1.0.zip` 으로 했습니다. 이 버전은 NVIDIA CUDA Toolkit이 필요한데, 이 노트북에는 설치되어 있습니다.
 
 | 단계 | 결과 |
 | --- | --- |
@@ -478,6 +482,26 @@ Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙�
 - 파이썬 패키지 34개 가운데 33개는 이 노트북에 남아 있던 pip 캐시에서 설치됐고, GPU 실행 패키지(`llama-cpp-python` 0.3.36, 228MB)는 새로 내려받았습니다.
 - 내려받는 시간은 인터넷 속도에 따라 달라집니다(이번에는 초당 약 50MB).
 - 확인이 끝난 뒤 시험용 폴더는 지웠습니다.
+
+**2) v0.2.0 — NVIDIA CUDA Toolkit을 찾지 못하게 한 상태.** [v0.2.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.2.0)에 올라간 `maeum-talk-v0.2.0.zip` 으로 했습니다. 이 버전부터는 Toolkit이 필요 없으므로(#14), 5번에서와 같은 방법으로 프로그램이 Toolkit을 찾지 못하게 해 놓고 `setup.cmd` 부터 실행했습니다. 모델은 다시 내려받지 않고, 이미 받아 둔 두 파일을 새 폴더의 `models` 에 연결해 두었습니다.
+
+| 단계 | 결과 |
+| --- | --- |
+| zip 내려받기 (로그인 없이) | 676,112바이트. SHA-256이 릴리스에 적힌 값과 같음 |
+| 압축 풀기 | 파일 67개. `VERSION` 파일은 `v0.2.0`. `setup.cmd`·`start.cmd` 의 줄바꿈 정상. 가상환경·모델·`.env` 는 들어 있지 않음 |
+| `setup.cmd` | 종료 코드 0, 전체 50초. 가상환경을 새로 만들고 패키지 35개를 설치(`nvidia-cublas` 13.1.0.3 포함). 모델은 `모델 파일이 이미 있습니다. 내려받지 않습니다.`, 화면 파일은 zip에 들어 있어 건너뜀. `[주의]` 안내 없음 |
+| `scripts/check_gpu.py --cuda-runtime` | `pip 패키지 nvidia-cublas 에서 찾았습니다`, 종료 코드 0 |
+| `scripts/check_gpu.py` | 종료 코드 0. `CUDA 런타임(cuBLAS):` 줄이 새 폴더의 가상환경 안에 있는 파이썬 패키지를 가리킴. 49개 층 전부 GPU, 모델 올리기 5.1초, 글 답변 1.14초·1.54초(초당 65·54토큰), 이미지 살펴보기 0.39초 + 답변 1.65초(초당 55토큰) |
+| `start.cmd` | 모델 준비 5.3초. 서버가 알려 주는 버전(`/api/health` 의 `version`)은 `0.2.0`, 장치는 GPU |
+| 브라우저에서 사용 | 글 답변 `GPU · 1.6초 · 초당 63토큰`, 이미지 답변 `GPU · 1.9초 · 초당 61토큰`(그림 속 글자를 읽고 답함). 위기 신호가 있는 글에는 상담 전화 카드가 먼저 나오고 답변 `GPU · 3.0초 · 초당 57토큰`(안전 확인과 109 안내가 들어 있음). 요청은 `localhost:8000` 으로만 나가고 브라우저 저장소는 비어 있음 |
+| 서버가 실제로 불러 쓴 파일 | `cublas64_13.dll`, `cublasLt64_13.dll` 은 새 폴더의 가상환경(`nvidia\cu13\bin\x86_64`)에서, `nvcuda.dll`·`nvcuda64.dll`·`nvcudart_hybrid64.dll` 은 그래픽 드라이버에서 올라옴. Toolkit 폴더에서 올라온 파일은 0개, 원래 쓰던 프로젝트 폴더에서 올라온 파일도 0개 |
+| 대화가 남는지 | 서버 창에는 `POST /api/chat 200 OK` 같은 접속 줄만 있음. 설치한 폴더에는 가상환경과 파이썬 캐시(`__pycache__`) 말고 새로 생긴 파일이 없음 |
+
+- 파이썬 패키지 35개 가운데 34개는 이 노트북에 남아 있던 pip 캐시에서 설치됐습니다(`nvidia-cublas` 404MB 포함). GPU 실행 패키지(`llama-cpp-python` 0.3.36, 228MB)만 새로 내려받았습니다. `nvidia-cublas` 를 인터넷에서 내려받는 것은 #14 때 한 번 했습니다(5번의 2).
+- 모델은 새로 내려받지 않았습니다. 모델을 내려받는 스크립트(`backend/scripts/download_model.py`)는 v0.1.0 때와 같은 파일이고, 그때 새로 내려받아 확인했습니다.
+- v0.1.0과 v0.2.0 사이에 바뀐 프로그램 파일은 GPU용 파일을 찾는 부분(`llama_cpp_engine.py`, `check_gpu.py`, `requirements-gpu.txt`, `setup.cmd`)과 버전 숫자뿐입니다(그 밖에는 테스트와 문서가 바뀌었습니다). 화면과 안전 장치의 코드는 같습니다.
+- 위기 신호 확인은 서버를 한 번 더 켜서 했습니다. 그때는 새 폴더에 연결해 둔 모델 파일을 이미 치운 뒤여서, 설정(`MAEUM_MODELS_DIR`)으로 원래 받아 둔 모델 폴더를 읽게 했습니다.
+- 이 노트북에는 Toolkit이 설치되어 있습니다. Toolkit이 실제로 없는 컴퓨터에서 한 것은 아닙니다(10번).
 
 ## 8. 깃허브 CI / CD 실행 기록
 
@@ -500,19 +524,28 @@ Toolkit이 실제로 설치되지 않은 컴퓨터에서 해 본 것은 아닙�
 | #10 README와 테스트 결과 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50549815786) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50549815812) |
 | #11 첫 릴리스 기록 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50550659450) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50550659364) |
 | #12 마지막 확인 결과 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50551280811) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50551280873) |
+| #13 릴리스 zip 설치 확인 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50553221720) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50553221845) |
+| #14 CUDA Toolkit 없이도 GPU로 실행 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50556250366) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50556250355) |
+| #15 버전 숫자를 0.2.0으로 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50557637865) | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50557637841) |
 
-이 표 뒤의 실행(릴리스 설치 확인을 적은 PR #13 포함)은 위의 "전체 기록" 링크에서 볼 수 있습니다.
+이 표 뒤의 실행(두 번째 릴리스 기록을 적은 PR #16 포함)은 위의 "전체 기록" 링크에서 볼 수 있습니다.
 
 ### 버전 태그로 릴리스 올리기
 
-`main` 에 합쳐질 때는 묶음을 만들어 보관하는 데까지만 하고, 릴리스에 올리는 단계는 버전 태그를 올렸을 때만 돕니다. 이 단계까지 확인하려고 #10을 합친 `main` 에 태그 `v0.1.0` 을 올렸습니다.
+`main` 에 합쳐질 때는 묶음을 만들어 보관하는 데까지만 하고, 릴리스에 올리는 단계는 버전 태그를 올렸을 때만 돕니다. 태그는 두 번 올렸습니다.
 
-| 확인한 것 | 결과 |
-| --- | --- |
-| 태그로 시작된 Release 실행 | [통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50550209181) ("묶음 만들기"와 "깃허브 릴리스에 올리기" 모두) |
-| 만들어진 릴리스 | [마음톡 v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0) |
-| 릴리스에 올라간 파일 | `maeum-talk-v0.1.0.zip` (665,979바이트, 약 0.67MB) |
-| 릴리스 설명 | `scripts/release-notes.md` 의 설치 방법과, 합쳐진 PR 목록(#1~#10)이 들어감 |
+- `v0.1.0`: 릴리스에 올리는 단계까지 확인하려고 #10을 합친 `main` 에 올렸습니다.
+- `v0.2.0`: NVIDIA CUDA Toolkit 없이도 GPU로 실행되게 한 변경(#14)을 묶음에 담으려고 올렸습니다. 태그를 올리기 전에 프로그램 안의 버전 숫자를 `0.2.0` 으로 바꾸는 PR(#15)을 먼저 합쳤습니다. 릴리스는 올린 뒤에 그 안의 숫자를 고칠 수 없기 때문입니다.
+
+| 확인한 것 | v0.1.0 | v0.2.0 |
+| --- | --- | --- |
+| 태그를 올린 곳 | #10을 합친 `main` | #15를 합친 `main` |
+| 태그로 시작된 Release 실행 ("묶음 만들기"와 "깃허브 릴리스에 올리기") | [둘 다 통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50550209181) | [둘 다 통과](https://github.com/16minsun-afk/maeum-talk/actions/runs/50557655901) |
+| 만들어진 릴리스 | [마음톡 v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0) | [마음톡 v0.2.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.2.0) |
+| 릴리스에 올라간 파일 | `maeum-talk-v0.1.0.zip` (665,979바이트, 약 0.67MB) | `maeum-talk-v0.2.0.zip` (676,112바이트, 약 0.68MB) |
+| 릴리스 설명에 들어간 PR 목록 | #1~#10 | #11~#15 |
+
+릴리스 설명의 앞부분은 두 번 모두 `scripts/release-notes.md` 의 설치 방법입니다. v0.2.0의 설명에는 "NVIDIA CUDA Toolkit은 설치하지 않아도 됩니다"라는 안내가 들어갔습니다.
 
 릴리스에 올라간 zip을 내려받아 처음부터 설치해 본 결과는 7번의 "릴리스 zip으로 처음부터 설치"에 있습니다.
 
@@ -555,8 +588,8 @@ CI는 리눅스와 윈도우 두 곳에서 백엔드를 검사하고(`ruff`, `py
 - NVIDIA CUDA Toolkit이 정말로 설치되지 않은 컴퓨터(이 노트북에서 Toolkit을 찾지 못하게 해 놓고 실행하는 방식으로 흉내 냈습니다. 5번에 방법과 결과가 있습니다)
 - 윈도우의 Visual C++ 런타임 파일(`MSVCP140.dll`, `VCOMP140.DLL`)이 없는 컴퓨터(GPU 실행 패키지가 이 파일도 쓰는데, 이 노트북에는 이미 있었습니다)
 - 그래픽 드라이버가 오래된 컴퓨터(NVIDIA 문서에는 CUDA 13에 580 이상의 드라이버가 필요하다고 적혀 있습니다. 591.91에서만 확인했습니다)
-- `nvidia-cublas` 를 넣은 뒤(#14) 새 폴더에서 `setup.cmd` 로 처음부터 설치하는 것(이번에는 이미 있던 가상환경에 이 패키지 하나를 `pip` 로 설치했고, 그 뒤의 `setup.cmd` 는 "이미 설치됨"으로 지나갔습니다. 새로 설치할 때 `pip` 가 이 패키지를 찾는지는 실제 설치 없이 시험 실행(`pip install --dry-run`)으로만 확인했습니다)
+- 릴리스 `v0.2.0` 묶음으로 모델을 새로 내려받는 것(v0.2.0 확인에서는 이미 받아 둔 모델 파일을 연결했습니다. 모델을 내려받는 스크립트는 v0.1.0 때와 같은 파일이고, 그때 새로 내려받아 확인했습니다)
 - 이 노트북 말고 다른 컴퓨터, 다른 GPU, VRAM 12GB 미만, CPU만 쓰는 실행, 파이썬 3.12 이외의 버전
-- 파이썬 패키지를 전부 새로 내려받는 설치(릴리스 zip으로 확인할 때 34개 중 33개는 이 노트북의 pip 캐시에서 설치됐습니다. 전부 새로 받은 것은 맨 처음 설치할 때뿐입니다)
+- 파이썬 패키지를 전부 새로 내려받는 설치(릴리스 zip으로 확인할 때 v0.1.0은 34개 중 33개, v0.2.0은 35개 중 34개가 이 노트북의 pip 캐시에서 설치됐습니다. `nvidia-cublas` 도 v0.2.0 확인 때는 캐시에서 설치됐고, 인터넷에서 내려받은 것은 #14 때 한 번입니다. 전부 새로 받은 것은 맨 처음 설치할 때뿐입니다)
 - 위기 신호 감지와 출력 검사가 놓치는 표현이 얼마나 되는지(준비한 사례로만 확인했습니다)
 - 글자가 깨지던 문제의 근본 원인
