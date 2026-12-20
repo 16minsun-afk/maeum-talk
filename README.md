@@ -70,7 +70,7 @@
 ### 방법 A. 릴리스 묶음으로 설치 (가장 쉬움)
 
 1. 이 저장소의 [Releases](https://github.com/16minsun-afk/maeum-talk/releases) 에서 `maeum-talk-v….zip` 을 내려받아 압축을 풉니다.
-   - 첫 릴리스 `v0.1.0` 의 묶음은 "CUDA Toolkit 없이 실행"이 들어가기 전에 만든 것입니다. 그 묶음을 쓰려면 [NVIDIA CUDA Toolkit 13](https://developer.nvidia.com/cuda-downloads)을 따로 설치해야 합니다. Toolkit 없이 쓰려면 그보다 뒤의 버전을 받거나, 아래 방법 B로 설치하세요.
+   - **`v0.2.0` 이상을 받으세요.** 첫 릴리스 `v0.1.0` 의 묶음은 "CUDA Toolkit 없이 실행"이 들어가기 전에 만든 것이라, 그 묶음을 쓰려면 [NVIDIA CUDA Toolkit 13](https://developer.nvidia.com/cuda-downloads)을 따로 설치해야 합니다.
 2. 풀린 폴더에서 **`setup.cmd`** 를 더블클릭합니다.
    - 파이썬 가상환경을 만들고 패키지를 설치합니다(몇 분). GPU 실행에 필요한 NVIDIA 파일(cuBLAS, 약 0.4GB)도 이때 함께 받습니다.
    - 모델 파일 두 개(합쳐 약 7.2GB)를 허깅페이스에서 `models` 폴더로 내려받습니다(인터넷 속도에 따라 수 분~수십 분).
@@ -450,8 +450,9 @@ npm test
 | [#12](https://github.com/16minsun-afk/maeum-talk/pull/12) | `docs/final-checks` | 마지막 확인 결과 반영 |
 | [#13](https://github.com/16minsun-afk/maeum-talk/pull/13) | `docs/release-install-check` | 릴리스 zip으로 처음부터 설치해 본 결과 |
 | [#14](https://github.com/16minsun-afk/maeum-talk/pull/14) | `feature/cuda-runtime-pip` | CUDA Toolkit 없이도 GPU로 실행 |
+| [#15](https://github.com/16minsun-afk/maeum-talk/pull/15) | `release/v0.2.0` | 버전 숫자를 0.2.0으로 올림(두 번째 릴리스 준비) |
 
-브랜치 이름은 `종류/내용` 으로 지었습니다. `feature/`(새 기능), `fix/`(고침), `docs/`(문서), `ci/`·`cd/`(자동화).
+브랜치 이름은 `종류/내용` 으로 지었습니다. `feature/`(새 기능), `fix/`(고침), `docs/`(문서), `ci/`·`cd/`(자동화), `release/`(새 버전 준비).
 
 ### 새 작업을 할 때의 순서
 
@@ -554,7 +555,13 @@ PR을 올리거나 `main` 에 합쳐질 때마다 깃허브의 컴퓨터에서 �
 - `main` 에 합쳐질 때마다: 묶음을 만들어 Actions 실행 기록의 **Artifacts**에 14일간 보관합니다.
 - 버전 태그를 올리면: 묶음을 [Releases](https://github.com/16minsun-afk/maeum-talk/releases) 에 자동으로 올립니다. 첫 릴리스 [v0.1.0](https://github.com/16minsun-afk/maeum-talk/releases/tag/v0.1.0) 을 이렇게 올렸습니다.
 
-새 버전을 내는 방법:
+새 버전을 내는 방법(아래는 다음 버전이 `v0.3.0` 일 때의 예입니다):
+
+1. 프로그램 안에 적힌 버전 숫자를 새 버전으로 바꾸는 PR을 먼저 합칩니다. 태그를 올린 뒤에는 그 릴리스에 든 숫자를 고칠 수 없기 때문입니다. 세 파일에 적혀 있습니다.
+   - `backend/app/__init__.py` 의 `__version__` (서버가 `/api/health` 에서 알려 주는 버전)
+   - `frontend/package.json` 의 `"version"`
+   - `frontend/package-lock.json` 의 `"version"` 두 곳(맨 위, 그리고 `"packages"` 의 첫 항목)
+2. `main` 을 최신으로 맞춘 뒤 태그를 만들어 올립니다. `-a` 와 `-m` 은 태그에 설명을 붙입니다.
 
 ```powershell
 git switch main
@@ -565,17 +572,17 @@ git pull
 ```
 
 ```powershell
-git tag v0.2.0
+git tag -a v0.3.0 -m "마음톡 v0.3.0: 바뀐 점을 한 줄로"
 ```
 
 ```powershell
-git push origin v0.2.0
+git push origin v0.3.0
 ```
 
 태그를 올리고 몇 분 뒤 Releases 화면에 새 릴리스가 생깁니다. 잘못 올린 릴리스는 아래 명령으로 태그와 함께 지울 수 있습니다(지우면 되돌릴 수 없습니다).
 
 ```powershell
-gh release delete v0.2.0 --cleanup-tag
+gh release delete v0.3.0 --cleanup-tag
 ```
 
 ## 14. 설정 바꾸기
