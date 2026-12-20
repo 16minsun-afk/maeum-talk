@@ -4,14 +4,26 @@
 예) `MAEUM_N_CTX=4096`  (자세한 예시는 `backend/.env.example`)
 """
 
+import re
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 REPO_DIR = BACKEND_DIR.parent
+
+# 카카오 키는 영문·숫자로만 되어 있습니다. 그 밖의 글자(띄어쓰기, 줄바꿈, 따옴표 등)가 섞이면
+# 잘못 붙여 넣은 것으로 보고 쓰지 않습니다. 키는 주소와 요청 머리말에 들어가므로 모양을 좁혀 둡니다.
+_KEY_SHAPE = re.compile(r"[A-Za-z0-9]{16,128}")
+
+
+def _usable_key(secret: SecretStr | None) -> str | None:
+    if secret is None:
+        return None
+    value = secret.get_secret_value().strip()
+    return value if _KEY_SHAPE.fullmatch(value) else None
 
 
 class Settings(BaseSettings):
@@ -70,6 +82,20 @@ class Settings(BaseSettings):
     # 그 화면은 인터넷(CDN)에서 스크립트를 받아 오므로 기본값은 꺼짐입니다.
     enable_docs: bool = False
 
+    # ── 여행 계획(카카오맵) ──────────────────────────────────
+    # 두 키가 모두 있어야 여행 기능이 켜집니다. 하나라도 없으면 꺼진 채로 있고, 외부로 아무것도 보내지 않습니다.
+    # SecretStr: 설정을 통째로 출력하거나 로그에 찍어도 키 값이 '**********' 로만 보입니다.
+    # 화면에 지도를 그릴 때 쓰는 키(브라우저의 지도 칸에만 전달합니다).
+    kakao_js_key: SecretStr | None = None
+    # 장소 검색·길찾기에 쓰는 키(서버만 씁니다. 브라우저로 내보내지 않습니다).
+    kakao_rest_api_key: SecretStr | None = None
+    # 카카오 서버의 응답을 기다리는 최대 시간(초)
+    kakao_timeout_seconds: float = Field(default=6.0, gt=0.0, le=30.0)
+    # 한 번에 짤 수 있는 여행 일수
+    travel_max_days: int = Field(default=5, ge=1, le=7)
+    # 여행 칸에 적는 '취향 메모'의 최대 글자 수(이 글은 노트북 안의 모델만 읽습니다)
+    travel_max_note_chars: int = Field(default=300, ge=0, le=1000)
+
     @property
     def gguf_path(self) -> Path:
         return self.models_dir / self.gguf_file
@@ -77,3 +103,16 @@ class Settings(BaseSettings):
     @property
     def mmproj_path(self) -> Path:
         return self.models_dir / self.mmproj_file
+
+    @property
+    def kakao_js_key_value(self) -> str | None:
+        return _usable_key(self.kakao_js_key)
+
+    @property
+    def kakao_rest_api_key_value(self) -> str | None:
+        return _usable_key(self.kakao_rest_api_key)
+
+    @property
+    def travel_enabled(self) -> bool:
+        """카카오 키 2개가 모두 쓸 수 있는 모양일 때만 여행 기능을 켭니다."""
+        return self.kakao_js_key_value is not None and self.kakao_rest_api_key_value is not None

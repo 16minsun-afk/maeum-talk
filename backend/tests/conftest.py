@@ -42,8 +42,11 @@ def make_client(tmp_path):
     """원하는 엔진·설정으로 테스트용 브라우저(클라이언트)를 만들어 주는 도우미."""
     opened: list[TestClient] = []
 
-    def _make(engine: FakeEngine | None = None, **settings_overrides) -> TestClient:
-        app = create_app(make_settings(tmp_path, **settings_overrides), engine or FakeEngine(record=True))
+    def _make(engine: FakeEngine | None = None, kakao=None, **settings_overrides) -> TestClient:
+        # kakao: 여행 기능 테스트에서 쓰는 가짜 카카오(`travel_fakes.FakeKakao`). 실제 카카오에는 접속하지 않습니다.
+        app = create_app(
+            make_settings(tmp_path, **settings_overrides), engine or FakeEngine(record=True), kakao=kakao
+        )
         client = TestClient(app, base_url=BASE_URL)
         client.__enter__()  # 서버 시작(모델 불러오기)까지 실행
         opened.append(client)
